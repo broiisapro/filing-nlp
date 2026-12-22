@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from filing_nlp import schemas
+from filing_nlp.eval.candidates import first_chars
 from filing_nlp.eval.metrics import Interval
 
 NOT_APPLICABLE = "not applicable"
@@ -106,6 +107,15 @@ def render(
         ]
     if split in _SPLIT_NOTES:
         lines += [_SPLIT_NOTES[split], ""]
+
+    for name in scored:
+        if chars := first_chars(name):
+            lines += [
+                f"`{name}` reads only the first {chars} characters of each filing. It is there to "
+                "catch leaks: if it did nearly as well as `tfidf`, the start of the text would "
+                "be giving the labels away.",
+                "",
+            ]
 
     for group, title in GROUPS.items():
         lines += [f"## {title}", ""]
