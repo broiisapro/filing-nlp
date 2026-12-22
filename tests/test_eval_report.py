@@ -14,6 +14,7 @@ from filing_nlp.cli import main
 from filing_nlp.eval import ledger
 from filing_nlp.eval.metrics import score
 from filing_nlp.eval.rows import scored_rows
+from filing_nlp.models import tfidf
 
 IS_TEST = pl.col("split") == "test"
 
@@ -343,3 +344,34 @@ def test_a_missing_corpus_is_a_plain_message(
 ) -> None:
     assert _eval(tmp_path / "none.parquet", preds, tmp_path / "r", "ft") == 1
     assert "none.parquet" in capsys.readouterr().err
+
+
+# The baseline on the start of each text
+
+
+def test_the_baseline_can_be_scored_on_the_first_characters_only(
+    corpus_df: pl.DataFrame, corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "r"
+    assert _eval(corpus_path, preds, out, "tfidf,tfidf-first-30") == 0
+    report = _json(out / "eval-tfidf-first-30.json")
+    # Every made-up filing starts with a name and a date, so the start says nothing.
+    whole = _json(out / "eval-tfidf.json")["all_companies"]["macro_f1"]["value"]
+    assert report["all_companies"]["macro_f1"]["value"] < whole
+    written = schemas.read_predictions(preds / "tfidf-first-30.parquet")
+    assert written["model"].unique().to_list() == ["tfidf-first-30"]
+    expected = tfidf.fit(corpus_df, first_chars=30)
+    assert report["model_version"] == expected.version
+    assert report["thresholds"] == expected.thresholds
+
+    page = (out / "comparison.md").read_text()
+    assert "`tfidf-first-30` reads only the first 30 characters" in page
+    assert _eval(corpus_path, preds, out, "tfidf") == 0
+    assert "reads only the first" not in (out / "comparison.md").read_text()
+
+
+def test_the_baseline_needs_at_least_one_character(
+    corpus_path: Path, preds: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf-first-0") == 1
+    assert "first_chars must be positive" in capsys.readouterr().err

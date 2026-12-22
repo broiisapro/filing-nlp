@@ -1,5 +1,6 @@
 """Get what a model said about the filings of a split, ready to be scored."""
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,7 +12,8 @@ from filing_nlp import schemas
 from filing_nlp.eval.metrics import decide
 from filing_nlp.eval.rows import ScoredRows, scored_rows
 
-BASELINE = "tfidf"
+# `tfidf`, or `tfidf-first-200` for the same baseline on the first 200 characters of each text.
+_BASELINE = re.compile(r"tfidf(?:-first-([0-9]+))?")
 YES_OR_NO_THRESHOLD = 0.5
 
 
@@ -34,6 +36,12 @@ class Candidate:
         return decide(self.rows.probs, self.thresholds, keys, self.rows.abstained)
 
 
+def first_chars(name: str) -> int | None:
+    """How much of each text a model name says it reads, or None for all of it."""
+    match = _BASELINE.fullmatch(name)
+    return int(match[1]) if match and match[1] else None
+
+
 def predictions_path(folder: Path | str, name: str) -> Path:
     return Path(folder) / f"{name}.parquet"
 
@@ -47,11 +55,11 @@ def load_candidate(
     means its file can't be left over from another one.
     """
     path = predictions_path(folder, name)
-    if name == BASELINE:
+    if _BASELINE.fullmatch(name):
         # Imported here because scikit-learn is slow to load and the other models don't need it.
         from filing_nlp.models.tfidf import run_baseline
 
-        predictions = run_baseline(corpus, path)
+        predictions = run_baseline(corpus, path, first_chars=first_chars(name))
     elif path.is_file():
         predictions = schemas.read_predictions(path)
     else:
