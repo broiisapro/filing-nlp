@@ -189,6 +189,31 @@ def test_learning_rate_rises_then_falls() -> None:
     assert 0 < factors[-1] < 0.02
 
 
+def test_validation_checks_are_evenly_spaced_and_end_on_the_last_step() -> None:
+    assert finetune.evaluation_steps(steps_per_epoch=125, per_epoch=2, total=250) == [
+        63,
+        125,
+        188,
+        250,
+    ]
+    assert finetune.evaluation_steps(steps_per_epoch=100, per_epoch=2, total=200) == [
+        50,
+        100,
+        150,
+        200,
+    ]
+    # Cut short, and more checks asked for than there are steps.
+    assert finetune.evaluation_steps(steps_per_epoch=100, per_epoch=2, total=70) == [50, 70]
+    assert finetune.evaluation_steps(steps_per_epoch=1, per_epoch=4, total=2) == [1, 2]
+
+
+def test_odd_number_of_steps_is_not_checked_twice_at_the_end(train_tiny: TrainTiny) -> None:
+    _, training = train_tiny(batch_size=9, epochs=2, max_steps=None)
+
+    assert training["steps"] == 6
+    assert [entry["step"] for entry in training["history"]] == [2, 3, 5, 6]
+
+
 def test_committed_config_is_complete_and_pinned() -> None:
     config = finetune.load_config(ROOT / "configs" / "train.yaml")
 
