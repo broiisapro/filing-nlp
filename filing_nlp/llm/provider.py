@@ -41,6 +41,10 @@ logger = logging.getLogger(__name__)
 class ProviderError(RuntimeError):
     """The provider could not be set up, or gave no usable reply."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # the HTTP status, when the server's answer was the problem
+
 
 class CallLimitReached(ProviderError):
     """Sending another request would go past the limit the run was given."""
@@ -226,7 +230,7 @@ class LiveProvider:
                 said = self.settings.redact(response.text)[:300]
                 problem = f"HTTP {response.status_code}: {said}"
                 if response.status_code not in RETRY_STATUSES:
-                    raise ProviderError(problem)
+                    raise ProviderError(problem, response.status_code)
             if attempt < self._attempts:
                 wait = _wait_before_retry(attempt, response)
                 logger.warning("attempt %d failed, trying again in %.0f s", attempt, wait)
