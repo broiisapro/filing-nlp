@@ -25,6 +25,22 @@ MAX_FAILURES_IN_A_ROW = 3
 REPORT_EVERY = 500
 
 
+def _universe_to_keep(out: Path, companies: list[Company], limited: bool) -> list[Company]:
+    """A trial with a few companies must not shrink a folder that already has more."""
+    path = out / UNIVERSE_NAME
+    if limited and path.is_file():
+        known = load_universe(path)
+        if {company.cik for company in companies} <= {company.cik for company in known}:
+            return known
+    return companies
+
+
+def read_unavailable(folder: Path) -> set[str]:
+    """Filings whose document SEC doesn't have."""
+    path = folder / UNAVAILABLE_NAME
+    return set(json.loads(path.read_text())) if path.is_file() else set()
+
+
 def fetch(
     sec: SecClient,
     out: Path,
@@ -32,6 +48,7 @@ def fetch(
     rules: SplitRules,
     *,
     keep_notes: bool = True,
+    limited: bool = False,
 ) -> int:
     """Download what is missing. Returns 0 only if everything the corpus needs is there."""
     unavailable: list[str] = []
@@ -40,7 +57,7 @@ def fetch(
     start = time.monotonic()
     if keep_notes:
         # First, so that a build after a stopped download misses files instead of companies.
-        write_universe(companies, out / UNIVERSE_NAME)
+        write_universe(_universe_to_keep(out, companies, limited), out / UNIVERSE_NAME)
     try:
         print(f"reading the lists of {len(companies)} companies", flush=True)
         wanted = [f for f, reason in list_filings(sec, companies, rules) if reason is None]
@@ -70,7 +87,9 @@ def fetch(
         print("some documents failed; run the same line again to get the rest", file=sys.stderr)
         return 1
     if keep_notes:
-        (out / UNAVAILABLE_NAME).write_text(json.dumps(sorted(unavailable), indent=1) + "\n")
+        others = read_unavailable(out) - {filing.accession for filing in wanted}
+        notes = json.dumps(sorted(others.union(unavailable)), indent=1)
+        (out / UNAVAILABLE_NAME).write_text(notes + "\n")
     present = len(wanted) - len(unavailable)
     print(f"{present} documents are here, {len(unavailable)} not available at SEC")
     return 0
@@ -82,7 +101,14 @@ def run(args: argparse.Namespace) -> int:
     try:
         companies = load_universe(universe)[: args.limit]
         with SecClient(root, offline=args.offline) as sec:
-            return fetch(sec, root, companies, load_split_rules(), keep_notes=not args.offline)
+            return fetch(
+                sec,
+                root,
+                companies,
+                load_split_rules(),
+                keep_notes=not args.offline,
+                limited=args.limit is not None,
+            )
     except (OSError, SchemaError, SecError, CacheError) as error:
         print(error, file=sys.stderr)
         return 1

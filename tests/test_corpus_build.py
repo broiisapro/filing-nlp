@@ -206,6 +206,38 @@ def test_a_small_fetch_does_not_hide_that_a_larger_one_was_killed(
     assert main(["build-corpus", "--data", str(tmp_path), "--out", str(tmp_path)]) == 1
 
 
+def test_a_limited_fetch_does_not_shrink_a_larger_corpus(server: FakeSec, tmp_path: Path) -> None:
+    with server.open(tmp_path) as sec:
+        assert fetch(sec, tmp_path, COMPANIES, RULES) == 0
+        assert fetch(sec, tmp_path, COMPANIES[:3], RULES, limited=True) == 0
+        assert load_universe(tmp_path / "universe.csv") == COMPANIES
+        # Without a limit, a shorter list is a new choice of companies.
+        assert fetch(sec, tmp_path, COMPANIES[:3], RULES) == 0
+        assert load_universe(tmp_path / "universe.csv") == COMPANIES[:3]
+
+
+def test_a_limited_fetch_does_not_forget_what_is_not_available(
+    server: FakeSec, tmp_path: Path
+) -> None:
+    gone = next(url for url in server.files if url.endswith("delta_i8k.htm"))
+    del server.files[gone]
+    with server.open(tmp_path) as sec:
+        assert fetch(sec, tmp_path, COMPANIES, RULES) == 0
+        assert fetch(sec, tmp_path, COMPANIES[:1], RULES, limited=True) == 0
+    assert main(["build-corpus", "--data", str(tmp_path), "--out", str(tmp_path)]) == 0
+
+
+def test_the_test_corpus_does_not_replace_the_real_one(
+    server: FakeSec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with server.open(tmp_path) as sec:
+        assert fetch(sec, tmp_path, COMPANIES, RULES) == 0
+    (tmp_path / "corpus.parquet").write_bytes(b"real")
+    assert main(["build-corpus", *OFFLINE, "--out", str(tmp_path)]) == 2
+    assert "--out" in capsys.readouterr().err
+    assert (tmp_path / "corpus.parquet").read_bytes() == b"real"
+
+
 def test_build_lists_filings_from_the_same_day_as_fetch(server: FakeSec, tmp_path: Path) -> None:
     """Fetch skips lists that end before 2019. Build must not ask for them."""
     lists = "https://data.sec.gov/submissions/"
