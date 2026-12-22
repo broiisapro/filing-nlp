@@ -11,6 +11,7 @@ from typing import Any
 import polars as pl
 import pytest
 import torch
+from safetensors import safe_open
 
 from filing_nlp import schemas
 from filing_nlp.models import artifact, finetune, predict, validate_model_folder
@@ -65,6 +66,8 @@ def test_folder_says_how_the_model_was_made(train_tiny: TrainTiny) -> None:
     assert training["device"] == "cpu"
     assert training["peak_memory_bytes"] is None
     assert training["config"]["learning_rate"] == 5e-3
+    # The folder may be shared, so it does not say where things were on this machine.
+    assert not {"corpus", "out"} & set(training["config"])
     assert not list(out.glob("*.bin"))
 
 
@@ -116,6 +119,16 @@ def test_keeps_the_best_weights_and_stops_when_validation_stops_improving(
     validation = corpus_df.filter(pl.col("split") == "validation")
     saved = predictor.predict(validation["text"].to_list())
     assert list(saved[0].values()) == pytest.approx(seen[1][0].tolist(), abs=1e-5)
+
+
+def test_mixed_precision_trains_and_saves_full_precision(train_tiny: TrainTiny) -> None:
+    out, mixed = train_tiny("mixed", precision="bfloat16")
+    _, full = train_tiny("full", precision="float32")
+
+    assert mixed["losses"] != full["losses"]
+    assert sum(mixed["losses"][-4:]) < 0.6 * sum(mixed["losses"][:4])
+    with safe_open(out / "model.safetensors", "pt") as weights:
+        assert {weights.get_tensor(name).dtype for name in weights.keys()} == {torch.float32}  # noqa: SIM118
 
 
 def test_accumulated_batches_match_one_big_batch(train_tiny: TrainTiny) -> None:

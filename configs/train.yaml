@@ -10,6 +10,8 @@ seed: 13
 max_tokens: 512
 tail_tokens: 128
 
+# Compared with float32 in benchmarks/encoder-choice.md.
+precision: bfloat16
 batch_size: 8
 epochs: 3
 learning_rate: 5.0e-5

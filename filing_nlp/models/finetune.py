@@ -42,7 +42,10 @@ class TrainConfig(BaseModel):
 
     max_tokens: int = Field(default=512, ge=8)
     tail_tokens: int = Field(default=128, ge=1)
-    batch_size: int = Field(default=16, ge=1)
+    # bfloat16 only speeds up the training passes: weights, validation and the saved model
+    # are always float32. float16 is left out, because it needs loss scaling to be safe.
+    precision: Literal["float32", "bfloat16"] = "float32"
+    batch_size: int = Field(default=8, ge=1)
     accumulation_steps: int = Field(default=1, ge=1)
     epochs: int = Field(default=3, ge=1)
     max_steps: int | None = Field(default=None, ge=1)  # stop here even inside an epoch
@@ -181,8 +184,11 @@ def train(
             targets = fit_targets[rows].to(device)
             if step == 0:
                 _check_devices(model, batch, device)
-            logits = model(**batch).logits
-            loss = torch.nn.functional.binary_cross_entropy_with_logits(logits, targets)
+            with torch.autocast(
+                device.type, torch.bfloat16, enabled=config.precision == "bfloat16"
+            ):
+                logits = model(**batch).logits
+            loss = torch.nn.functional.binary_cross_entropy_with_logits(logits.float(), targets)
             # Weighted by size, so a short last batch counts for what it is.
             loss = loss * len(rows) / rows_in_update
             loss.backward()
@@ -244,7 +250,7 @@ def train(
         "validation_filings": len(check_ids),
         "torch": torch.__version__,
         "transformers": transformers.__version__,
-        "config": config.model_dump(),
+        "config": config.model_dump(exclude={"corpus", "out"}),
         "history": history,
         "losses": losses,
     }
