@@ -9,13 +9,14 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from filing_nlp import schemas
-from filing_nlp.corpus.clean import clean_text
+from filing_nlp.corpus.clean import clean_html, clean_text, decode_html
 from filing_nlp.interfaces import StubPredictor
 from filing_nlp.serve import classify
 from filing_nlp.serve.filings import FilingStore
 
 APP = Path(__file__).parents[1] / "demo" / "app.py"
 FIXTURES = Path(__file__).parent / "fixtures" / "sec"
+APPLE = "0000320193-25-000007"
 
 # The heading is removed by cleaning; the rest would change if read as markdown or HTML.
 PASTED = (
@@ -40,6 +41,12 @@ def open_page(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> AppTest:
 
 def paste(page: AppTest, text: str) -> AppTest:
     page.text_area[0].input(text)
+    return page.button[0].click().run()
+
+
+def look_up(page: AppTest, accession: str) -> AppTest:
+    page.radio[0].set_value("Accession number").run()
+    page.text_input[0].input(accession)
     return page.button[0].click().run()
 
 
@@ -103,3 +110,15 @@ def test_another_model_is_chosen_by_argument_and_loaded_once(
     assert opened == [("a-folder", "another-folder")]
     assert "Model: trained-1" in shown(page)
     assert not page.warning
+
+
+def test_a_filing_is_classified_by_its_accession_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Spaces around it come along when a number is copied from a web page.
+    page = look_up(open_page(monkeypatch, "--data", str(FIXTURES)), f" {APPLE} ")
+
+    [document] = FilingStore(FIXTURES).documents([APPLE])
+    assert not page.exception
+    assert not page.error
+    assert "Earnings results" in shown(page)
+    assert len(page.dataframe[0].value) == len(schemas.load_labels())
+    assert clean_html(decode_html(document)) in shown(page)

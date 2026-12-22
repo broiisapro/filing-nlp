@@ -4,7 +4,9 @@
 
 Arguments for the page go after `--`, for example `-- --model path/to/model-folder`.
 `--model` is `stub` (the default, with fixed answers) or a saved model folder.
-`--data` is the folder of saved filings, `data` by default.
+`--data` is the folder of saved filings, `data` by default. A filing asked for by accession
+number that is not saved there is downloaded from SEC, which needs SEC_USER_AGENT.
+With `--data tests/fixtures/sec` the filings used by the tests can be tried without a network.
 """
 
 import argparse
@@ -14,6 +16,9 @@ import streamlit as st
 from filing_nlp.schemas import load_labels
 from filing_nlp.serve.classify import Classifier, Result, open_classifier
 from filing_nlp.serve.model import STUB
+
+PASTE = "Pasted text"
+ACCESSION = "Accession number"
 
 
 @st.cache_resource(show_spinner="Loading the model...")
@@ -73,11 +78,18 @@ def page() -> None:
         )
     st.text(f"Model: {classifier.version}")
 
+    source = st.radio("What to classify", [PASTE, ACCESSION], horizontal=True)
     with st.form("input"):
-        text = st.text_area("Text of the filing", height=200)
+        if source == PASTE:
+            entered = st.text_area("Text of the filing", height=200)
+        else:
+            entered = st.text_input("Accession number", placeholder="0000320193-25-000007")
         asked = st.form_submit_button("Classify")
     if asked:
-        [result] = classifier.classify_texts([text])
+        if source == PASTE:
+            [result] = classifier.classify_texts([entered])
+        else:
+            [result] = classifier.classify_accessions([entered.strip()])
         show(classifier, result)
 
 
