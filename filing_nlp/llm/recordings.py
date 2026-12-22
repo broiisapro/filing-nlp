@@ -51,6 +51,13 @@ class Record(BaseModel):
     date: str  # UTC, such as 2026-12-22T09:30:15Z
     made_up: bool = False  # written by hand or by a mock, never by a model
 
+    def fits_prompt(self, prompt_hash: str) -> bool:
+        """A made-up answer with no hash was never given to a prompt, so any will do."""
+        return self.prompt_hash == prompt_hash or (self.made_up and not self.prompt_hash)
+
+    def fits_request(self, input_hash: str) -> bool:
+        return self.input_hash == input_hash or (self.made_up and not self.input_hash)
+
     def completion(self) -> Completion:
         return Completion(self.answer, self.input_tokens, self.output_tokens, self.model)
 
@@ -153,7 +160,7 @@ class RecordedProvider:
     ) -> Completion:
         if self._record is None:
             raise MissingRecording(f"no recorded answer for {self._accession}")
-        if self._record.input_hash != request_hash(messages, response_format):
+        if not self._record.fits_request(request_hash(messages, response_format)):
             raise StaleRecording(
                 f"the text sent for {self._accession} has changed since it was recorded"
             )
@@ -170,7 +177,7 @@ class Recordings:
     @classmethod
     def load(cls, folder: Path | str, prompt_hash: str) -> "Recordings":
         records, cut_short = read_folder(folder)
-        if any(record.prompt_hash != prompt_hash for record in records):
+        if not all(record.fits_prompt(prompt_hash) for record in records):
             raise StaleRecording(
                 f"{folder} holds answers to a different prompt; "
                 "move them out of the folder or go back to that prompt"
