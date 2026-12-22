@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER_PATH = ROOT / "reports" / "test-evaluations.jsonl"
@@ -73,10 +74,21 @@ def record(models: Iterable[tuple[str, str]], corpus_sha256: str, filings: int) 
         file.write("".join(f"{line}\n" for line in lines))
 
 
+def _entries() -> list[dict[str, Any]]:
+    if not LEDGER_PATH.is_file():
+        return []
+    return [json.loads(line) for line in LEDGER_PATH.read_text(encoding="utf-8").splitlines()]
+
+
 def runs(model: str) -> tuple[int, int]:
     """How often a model was scored on the test filings, and in how many versions."""
-    if not LEDGER_PATH.is_file():
-        return 0, 0
-    entries = map(json.loads, LEDGER_PATH.read_text(encoding="utf-8").splitlines())
-    versions = [entry["model_version"] for entry in entries if entry["model"] == model]
+    versions = [entry["model_version"] for entry in _entries() if entry["model"] == model]
     return len(versions), len(set(versions))
+
+
+def was_scored(model: str, version: str, corpus_sha256: str) -> bool:
+    wanted = (model, version, corpus_sha256)
+    return any(
+        (entry["model"], entry["model_version"], entry["corpus_sha256"]) == wanted
+        for entry in _entries()
+    )

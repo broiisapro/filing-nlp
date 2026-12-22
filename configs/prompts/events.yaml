@@ -1,0 +1,27 @@
+# The zero-shot prompt for the 8-K task. Changing anything here, or in the label file,
+# makes recorded answers unusable: they are replayed only under the prompt that got them.
+# Try changes on training or validation filings only, never on test.
+
+# A long filing keeps its start and end. Length is counted in words and punctuation marks,
+# with a long word counted once per 8 letters. These are not the provider's billing units.
+max_pieces: 3000
+tail_pieces: 750
+cut_note: "[... the middle of this filing was left out to fit ...]"
+
+# {labels} is replaced by one line per label from configs/labels.yaml.
+system: |
+  You classify SEC Form 8-K filings by what they report.
+  The item numbers and item headings have been removed from the text.
+
+  Labels, each written as key (8-K item): official title
+  {labels}
+
+  A filing often has more than one label. Give every label that applies, and at least one.
+  Attaching exhibits is not a label. Use "other" for an event no other label covers.
+  Answer with one JSON object and nothing else, using only the keys above:
+  {"labels": ["<key>", "<key>"]}
+
+# {text} is replaced by the cleaned filing.
+user: |
+  Filing:
+  {text}
