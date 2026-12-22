@@ -1,0 +1,331 @@
+"""The mock and live providers. The live one is only ever pointed at a fake server on this machine."""
+
+import json
+import logging
+import threading
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import pytest
+
+from filing_nlp.interfaces import Completion, LLMProvider, Message
+from filing_nlp.llm.provider import (
+    CallLimitReached,
+    LiveProvider,
+    LiveSettings,
+    MockProvider,
+    ProviderError,
+)
+
+# Not a real key: a marker to look for in logs, errors and answers.
+PLACEHOLDER = "placeholder-for-the-key"
+MESSAGES: list[Message] = [{"role": "user", "content": "Which items does this filing report?"}]
+
+
+@dataclass
+class Reply:
+    status: int = 200
+    body: str | None = None
+    headers: dict[str, str] = field(default_factory=dict)
+    delay: float = 0.0
+
+
+@dataclass
+class Seen:
+    path: str
+    headers: dict[str, str]
+    body: dict[str, Any]
+
+
+def answer(content: str | None = '{"labels": []}', usage: bool = True) -> str:
+    payload: dict[str, Any] = {
+        "model": "fake-model-001",
+        "choices": [{"message": {"role": "assistant", "content": content}}],
+    }
+    if usage:
+        payload["usage"] = {"prompt_tokens": 120, "completion_tokens": 7}
+    return json.dumps(payload)
+
+
+class FakeServer:
+    def __init__(self) -> None:
+        self.replies: list[Reply] = []
+        self.seen: list[Seen] = []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers["content-length"])
+                body = json.loads(self.rfile.read(length))
+                headers = {name.lower(): value for name, value in self.headers.items()}
+                fake.seen.append(Seen(self.path, headers, body))
+                reply = fake.replies.pop(0) if fake.replies else Reply()
+                time.sleep(reply.delay)
+                payload = (answer() if reply.body is None else reply.body).encode()
+                try:
+                    self.send_response(reply.status)
+                    for name, value in reply.headers.items():
+                        self.send_header(name, value)
+                    self.send_header("content-length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except OSError:
+                    pass  # the client gave up waiting
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+
+
+@pytest.fixture
+def server() -> Iterator[FakeServer]:
+    fake = FakeServer()
+    thread = threading.Thread(target=fake.server.serve_forever, args=(0.02,), daemon=True)
+    thread.start()
+    yield fake
+    fake.server.shutdown()
+    fake.server.server_close()
+
+
+def settings_for(server: FakeServer, extra: dict[str, str] | None = None) -> LiveSettings:
+    return LiveSettings(server.url, "fake-model", PLACEHOLDER, extra or {})
+
+
+def live(server: FakeServer, waits: list[float] | None = None, **options: Any) -> LiveProvider:
+    settings = options.pop("settings", None) or settings_for(server)
+    options.setdefault("max_calls", 10)
+    recorded = waits if waits is not None else []
+    return LiveProvider(settings, sleep=recorded.append, **options)
+
+
+def test_mock_returns_its_reply_and_keeps_what_it_was_asked() -> None:
+    mock = MockProvider('{"labels": ["item_2_02"]}')
+
+    completion = mock.complete(MESSAGES)
+
+    assert isinstance(mock, LLMProvider)
+    assert completion == Completion.of_text('{"labels": ["item_2_02"]}')
+    assert mock.calls == [MESSAGES]
+
+
+def test_mock_can_work_out_its_reply_from_the_messages() -> None:
+    mock = MockProvider(lambda messages: messages[-1]["content"].upper())
+
+    assert mock.complete(MESSAGES).text == MESSAGES[0]["content"].upper()
+
+
+def test_live_sends_the_request_and_reads_the_answer_and_usage(server: FakeServer) -> None:
+    provider = live(server)
+
+    completion = provider.complete(MESSAGES, {"type": "json_object"})
+
+    assert isinstance(provider, LLMProvider)
+    assert completion == Completion('{"labels": []}', 120, 7, "fake-model-001")
+    [request] = server.seen
+    assert request.path == "/v1/chat/completions"
+    assert request.headers["authorization"] == f"Bearer {PLACEHOLDER}"
+    assert request.headers["user-agent"].startswith("filing-nlp/")
+    assert request.body["model"] == "fake-model"
+    assert request.body["messages"] == MESSAGES
+    assert request.body["response_format"] == {"type": "json_object"}
+    assert request.body["temperature"] == 0
+    assert request.body["max_tokens"] == 1024
+
+
+def test_live_reads_an_empty_answer_as_empty_text(server: FakeServer) -> None:
+    server.replies = [Reply(body=answer(content=None, usage=False))]
+
+    completion = live(server).complete(MESSAGES)
+
+    assert completion == Completion("", 0, 0, "fake-model-001")
+
+
+def test_live_retries_429_and_waits_as_long_as_the_server_asks(server: FakeServer) -> None:
+    server.replies = [Reply(429, "slow down", {"retry-after": "7"}), Reply()]
+    waits: list[float] = []
+    provider = live(server, waits)
+
+    assert provider.complete(MESSAGES).text == '{"labels": []}'
+    assert provider.calls == 2
+    assert waits == [7.0]
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_live_retries_server_errors_with_growing_waits(server: FakeServer, status: int) -> None:
+    server.replies = [Reply(status, "broken"), Reply(status, "broken"), Reply()]
+    waits: list[float] = []
+
+    live(server, waits).complete(MESSAGES)
+
+    assert len(server.seen) == 3
+    assert waits == [1.0, 2.0]
+
+
+def test_live_gives_up_after_the_last_attempt(server: FakeServer) -> None:
+    server.replies = [Reply(500, "broken")] * 4
+
+    with pytest.raises(ProviderError, match="500"):
+        live(server).complete(MESSAGES)
+
+    assert len(server.seen) == 4
+
+
+def test_live_retries_a_timeout(server: FakeServer) -> None:
+    server.replies = [Reply(delay=1.0), Reply()]
+    provider = live(server, timeout=0.3)
+
+    assert provider.complete(MESSAGES).text == '{"labels": []}'
+    assert provider.calls == 2
+
+
+def test_live_reports_a_server_that_never_answers_in_time(server: FakeServer) -> None:
+    server.replies = [Reply(delay=0.3)] * 2
+
+    with pytest.raises(ProviderError, match="Timeout"):
+        live(server, timeout=0.05, attempts=2).complete(MESSAGES)
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+def test_live_does_not_retry_a_refused_request(server: FakeServer, status: int) -> None:
+    server.replies = [Reply(status, "no")]
+
+    with pytest.raises(ProviderError, match=str(status)):
+        live(server).complete(MESSAGES)
+
+    assert len(server.seen) == 1
+
+
+def test_live_does_not_follow_a_redirect(server: FakeServer) -> None:
+    server.replies = [Reply(307, "", {"location": f"{server.url}/elsewhere"})]
+
+    with pytest.raises(ProviderError, match="307"):
+        live(server).complete(MESSAGES)
+
+    assert len(server.seen) == 1
+
+
+@pytest.mark.parametrize("body", ["not json", "{}", '{"choices": []}', '{"choices": [{}]}', "[]"])
+def test_live_refuses_a_reply_it_cannot_read_without_paying_twice(
+    server: FakeServer, body: str
+) -> None:
+    server.replies = [Reply(body=body)]
+
+    with pytest.raises(ProviderError, match="unreadable"):
+        live(server).complete(MESSAGES)
+
+    assert len(server.seen) == 1
+
+
+def test_live_never_sends_more_than_the_limit(server: FakeServer) -> None:
+    provider = live(server, max_calls=2)
+    provider.complete(MESSAGES)
+    provider.complete(MESSAGES)
+
+    with pytest.raises(CallLimitReached):
+        provider.complete(MESSAGES)
+
+    assert len(server.seen) == 2
+    assert provider.calls == 2
+
+
+def test_live_counts_retries_against_the_limit(server: FakeServer) -> None:
+    server.replies = [Reply(500, "broken")] * 4
+
+    with pytest.raises(CallLimitReached):
+        live(server, max_calls=2).complete(MESSAGES)
+
+    assert len(server.seen) == 2
+
+
+@pytest.mark.parametrize("limit", [None, 0, -1, True, 2.5])
+def test_live_refuses_to_start_without_a_real_limit(server: FakeServer, limit: Any) -> None:
+    with pytest.raises(ValueError, match="max_calls"):
+        LiveProvider(settings_for(server), max_calls=limit)
+
+
+def environment(**changes: str) -> dict[str, str]:
+    return {
+        "LLM_BASE_URL": "https://models.example.com/v1",
+        "LLM_MODEL": "fake-model",
+        "LLM_API_KEY": PLACEHOLDER,
+        **changes,
+    }
+
+
+def test_settings_come_from_the_environment() -> None:
+    settings = LiveSettings.from_env(
+        environment(
+            LLM_BASE_URL="https://models.example.com/v1/",
+            LLM_API_KEY=f" {PLACEHOLDER}\n",
+            LLM_EXTRA_HEADERS='{"x-session": "run-1"}',
+        )
+    )
+
+    assert settings.base_url == "https://models.example.com/v1"
+    assert settings.api_key == PLACEHOLDER
+    assert settings.extra_headers == {"x-session": "run-1"}
+
+
+def test_extra_headers_are_sent(server: FakeServer) -> None:
+    settings = settings_for(server, {"x-session": "run-1"})
+
+    live(server, settings=settings).complete(MESSAGES)
+
+    assert server.seen[0].headers["x-session"] == "run-1"
+
+
+def test_missing_settings_are_all_named() -> None:
+    with pytest.raises(ProviderError, match="LLM_BASE_URL, LLM_MODEL, LLM_API_KEY"):
+        LiveSettings.from_env({})
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LLM_BASE_URL", "http://models.example.com/v1"),
+        ("LLM_BASE_URL", "models.example.com/v1"),
+        ("LLM_BASE_URL", "https://someone:word@models.example.com/v1"),
+        ("LLM_BASE_URL", "https://models.example.com/v1?key=1"),
+        ("LLM_API_KEY", f"{PLACEHOLDER}\nx-injected: 1"),
+        ("LLM_EXTRA_HEADERS", "not json"),
+        ("LLM_EXTRA_HEADERS", '["x"]'),
+        ("LLM_EXTRA_HEADERS", '{"x-session": 1}'),
+        ("LLM_EXTRA_HEADERS", '{"Authorization": "other"}'),
+        ("LLM_EXTRA_HEADERS", '{"x-bad name": "1"}'),
+    ],
+)
+def test_bad_settings_are_refused_without_showing_the_key(name: str, value: str) -> None:
+    with pytest.raises(ProviderError) as caught:
+        LiveSettings.from_env(environment(**{name: value}))
+
+    assert name in str(caught.value)
+    assert PLACEHOLDER not in str(caught.value)
+
+
+def test_the_key_stays_out_of_logs_errors_and_answers(
+    server: FakeServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A server that echoes the key back must not get it printed or saved."""
+    caplog.set_level(logging.DEBUG)
+    session = "run-identifier-99"
+    settings = settings_for(server, {"x-session": session})
+    echo = f"bad key {PLACEHOLDER} for session {session}"
+    server.replies = [Reply(500, echo), Reply(body=answer(content=echo)), Reply(401, echo)]
+    provider = live(server, settings=settings)
+
+    completion = provider.complete(MESSAGES)
+    with pytest.raises(ProviderError) as caught:
+        provider.complete(MESSAGES)
+
+    for hidden in (PLACEHOLDER, session):
+        assert hidden not in completion.text
+        assert hidden not in str(caught.value)
+        assert hidden not in repr(caught.value)
+        assert hidden not in caplog.text
+        assert hidden not in repr(settings)
+        assert hidden not in repr(provider)
