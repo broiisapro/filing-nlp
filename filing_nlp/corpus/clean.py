@@ -4,6 +4,9 @@ A filing prints its own label: "Item 2.02 Results of Operations and Financial Co
 cover page, headings, titles, mentions of items, exhibit list and signatures are taken out.
 Nothing marks where something was removed, because the mark would be a clue too.
 
+The API cleans whatever it is sent, so no text may take much longer than its length. That is what
+the patterns that never go back, `(?>...)` and `*+`, and the limits on repeats are for.
+
 `leakage.py` checks the result with patterns of its own. Keep the two apart.
 """
 
@@ -113,7 +116,7 @@ _ITEM = r"I\s?T\s?E\s?M(?:\s?S)?"
 _ONE = r"[1-9]\s?\.\s?0\s?[1-9](?!\d)"
 _PART = r"(?:\s?\([a-z0-9]{1,4}\)(?:\s?(?:,|and|or|through|-|–)\s?(?=\([a-z0-9]{1,4}\)))*)*"
 _AND = r"\s*(?:,|;|/|&|\+|and|or|through|to|–|-)\s*(?:and\s+|or\s+)?"
-_NUMBERS = rf"{_ONE}{_PART}(?:{_AND}(?:{_ITEM}\s*)?{_ONE}{_PART})*"
+_NUMBERS = rf"(?>{_ONE}{_PART}(?:{_AND}(?:{_ITEM}\s*)?{_ONE}{_PART})*)"
 MENTION = rf"\b{_ITEM}(?:\s*(?:Nos?|Numbers?)\b\.?)?[\s:#.–—-]*{_NUMBERS}"
 
 _mention = re.compile(MENTION, re.IGNORECASE)
@@ -229,12 +232,17 @@ def _drop_titles(text: str) -> str:
     return "".join([*kept, text[last:]])
 
 
+# How far to look for other words on a title's line.
+_NEAR = 200
+
+
 def _written_as_title(text: str, start: int, end: int) -> bool:
     words = re.findall(r"[^\W\d_]+", text[start:end])
     if all(word[0].isupper() for word in words if word.lower() not in _SMALL_WORDS):
         return True
-    line = text[text.rfind("\n", 0, start) + 1 : start] + text[end:].split("\n", 1)[0]
-    return not any(char.isalnum() for char in line)
+    before = text[max(0, start - _NEAR) : start].rpartition("\n")[2]
+    after = text[end : end + _NEAR].partition("\n")[0]
+    return not any(char.isalnum() for char in before + after)
 
 
 def _title_at_start(text: str) -> int:
@@ -303,16 +311,22 @@ _BROKEN_HEADINGS = [
         (_ITEM, _ONE),
         (MENTION, rf"(?:,|;|/|&|and\b|or\b)\s*(?:{_ITEM}\s*)?{_ONE}"),
         (rf"{MENTION}\s*(?:,|;|/|&|and|or)", rf"(?:{_ITEM}\s*)?{_ONE}"),
-        (rf"{MENTION}.*\(furnished[^)]*", r"[^()]{0,40}\)"),
+        (rf"{MENTION}(?>.*\(furnished)[^)]*", r"[^()]{0,40}\)"),
     )
 ]
+# Longer lines are paragraphs. Without a limit a heading could grow with every line it takes in.
+_LONGEST_HEADING = 500
 
 
 def _join_split_headings(lines: list[str]) -> list[str]:
     """Put a heading that was broken in the middle of its numbers back on one line."""
     joined: list[str] = []
     for line in lines:
-        if joined and any(a.fullmatch(joined[-1]) and b.match(line) for a, b in _BROKEN_HEADINGS):
+        if (
+            joined
+            and len(joined[-1]) <= _LONGEST_HEADING
+            and any(a.fullmatch(joined[-1]) and b.match(line) for a, b in _BROKEN_HEADINGS)
+        ):
             joined[-1] += " " + line
         else:
             joined.append(line)
@@ -323,8 +337,8 @@ def _split_glued_headings(line: str) -> list[str]:
     """Some filings have the first heading in the same paragraph as the end of the cover page."""
     parts, last = [], 0
     for match in _mention.finditer(line):
-        before = line[: match.start()].rstrip()
-        rest = line[match.end() :].lstrip(" .:;–—-")
+        before = line[max(0, match.start() - 2) : match.start()].rstrip()
+        rest = line[match.end() : match.end() + 500].lstrip(" .:;–—-")
         if before and before[-1] in ".☐☒¨;:" and _title_at_start(rest):
             parts.append(line[last : match.start()].strip())
             last = match.start()
@@ -418,9 +432,11 @@ def _after_title(line: str) -> str:
 # --- mentions in sentences ------------------------------------------------------------------
 
 _REPORT = r"(?:Current\s+)?Report(?:\s+on\s+Form\s+8\s?-\s?K)?|Form\s+8\s?-\s?K"
-_IN_BRACKETS = re.compile(rf"\s?\((?:as|see|the|collectively)\b[^()]*{MENTION}[^()]*\)", re.I)
+_IN_BRACKETS = re.compile(
+    rf"\s?\((?:as|see|the|collectively)\b(?:{MENTION}|[^()])*+\)", re.IGNORECASE
+)
 _PHRASE = re.compile(
-    r"(?:\b(?:pursuant\s+to|under|in|into|by|of|to|with|per|see|and|or)\s+)*"
+    r"(?:\b(?:pursuant\s+to|under|in|into|by|of|to|with|per|see|and|or)\s+){0,8}"
     r"(?:\b(?:this|the|such|both|each\s+of)\s+)?"
     rf"(?:\b(?:{_REPORT}),?\s+)?{MENTION}"
     r"(?:\s*,?\s*\b(?:above|below|hereof|herein|hereto)\b)?"
@@ -461,7 +477,7 @@ def _drop_mentions(line: str) -> str:
         if _mention.search(sentence):
             if _ABOUT_THE_REPORT.match(sentence) and _REFERENCE.search(sentence):
                 continue  # "The information in Item 7.01 shall not be deemed filed" says nothing.
-            sentence = _IN_BRACKETS.sub(_GAP, sentence)
+            sentence = _IN_BRACKETS.sub(lambda m: _GAP if _mention.search(m[0]) else m[0], sentence)
             sentence = _PHRASE.sub(_GAP, sentence)
         kept.append(sentence)
     return "".join(kept)
@@ -469,9 +485,10 @@ def _drop_mentions(line: str) -> str:
 
 def _mend(text: str) -> str:
     """Close the gaps that removed words leave behind."""
-    loose = rf"[ {_GAP}.,;:–—-]*"
-    text = re.sub(rf"[(\[“\"]{loose}{_GAP}{loose}[)\]”\"]", _GAP, text)
-    text = re.sub(rf"(?m)^{loose}{_GAP}{loose}", "", text)
+    text = re.sub(rf"{_GAP}(?: *{_GAP})+", _GAP, text)
+    loose = rf"(?=[ .,;:–—-]*{_GAP})[ {_GAP}.,;:–—-]*+"
+    text = re.sub(rf"[(\[“\"]{loose}[)\]”\"]", _GAP, text)
+    text = re.sub(rf"(?m)^{loose}", "", text)
     text = re.sub(
         rf"([.,;:]) ?{_GAP}[ {_GAP}]*([.,;:]?)",
         lambda m: ". " if m[2] == "." else m[1] + " ",

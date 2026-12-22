@@ -268,3 +268,43 @@ def test_offline_client_and_folder_agree() -> None:
     with SecClient(FOLDER, offline=True) as sec:
         assert sec.filings(320193)
     assert len(ALL) == 50
+
+
+# --- time -----------------------------------------------------------------------------------
+
+LONG = 200_000
+# What a text starts with, what is repeated until it is long, and how it ends.
+CRAFTED = {
+    "heading broken over many lines": ("item 1.01\n", ",1.01\n", ""),
+    "furnished many times": ("item 1.01 ", "(furnished ", ")\nx"),
+    "list of numbers, then furnished": ("item 1.01" + ",1.01" * 20_000, "(furnished", ")\nx"),
+    "list of items in an open bracket": ("(as item 1.01", ",item 1.01", ""),
+    "sentences in an open bracket": ("(as item 1.01 ", "item 1.01 x ", ""),
+    "small words": ("item 1.01 x ", "of ", ""),
+    "small phrases": ("item 1.01 x ", "pursuant to and in ", ""),
+    "removed words in an open bracket": ("x (", "item 1.01 . ", ""),
+    "dots before a title": ("." * 100_000, "other events ", ""),
+}
+
+
+@pytest.mark.parametrize(("start", "unit", "end"), CRAFTED.values(), ids=CRAFTED)
+def test_no_text_takes_much_longer_than_its_length(start: str, unit: str, end: str) -> None:
+    """The API cleans whatever it is sent, so nobody may be able to keep it busy with one text.
+    Each of these once took between 5 seconds and hours. Now all take less than 0.5."""
+    text = start + unit * ((LONG - len(start)) // len(unit)) + end
+    before = time.process_time()
+    clean_text(text)
+    assert time.process_time() - before < 2.5
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("We paid (see Item 2.01 and Item 2.03(a) below) in cash.", "We paid in cash."),
+        ("We paid (see Item 5.02(b) above, or Item 5.03(a) below) in cash.", "We paid in cash."),
+        ("We paid (see the note) as Item 2.01 says.", "We paid (see the note) as says."),
+        ("Notes.\n..... other events .....\nWe paid.", "Notes.\nWe paid."),
+    ],
+)
+def test_brackets_and_titles_alone_on_a_line(text: str, expected: str) -> None:
+    assert clean_text(text) == expected
