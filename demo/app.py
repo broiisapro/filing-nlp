@@ -7,6 +7,7 @@ Arguments for the page go after `--`, for example `-- --model path/to/model-fold
 `--data` is the folder of saved filings, `data` by default. A filing asked for by accession
 number that is not saved there is downloaded from SEC, which needs SEC_USER_AGENT.
 With `--data tests/fixtures/sec` the filings used by the tests can be tried without a network.
+Leave SEC_USER_AGENT unset then, or other filings are downloaded into that folder.
 """
 
 import argparse
