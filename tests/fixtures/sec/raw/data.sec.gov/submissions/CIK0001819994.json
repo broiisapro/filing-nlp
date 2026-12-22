@@ -1,0 +1,24 @@
+{
+ "cik": "0001819994",
+ "name": "Rocket Lab Corp",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001213900-21-012372"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2021-03-01T13:39:06.000Z"
+   ],
+   "items": [
+    "1.01,3.02,7.01,9.01"
+   ],
+   "primaryDocument": [
+    "ea136708-8k_vectoracq.htm"
+   ]
+  },
+  "files": []
+ }
+}

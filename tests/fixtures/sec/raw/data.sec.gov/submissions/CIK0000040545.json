@@ -1,0 +1,24 @@
+{
+ "cik": "0000040545",
+ "name": "GENERAL ELECTRIC CO",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000950103-19-001836"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2019-02-08T21:52:59.000Z"
+   ],
+   "items": [
+    "5.04,9.01"
+   ],
+   "primaryDocument": [
+    "dp102173_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

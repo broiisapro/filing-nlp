@@ -1,0 +1,24 @@
+{
+ "cik": "0001539838",
+ "name": "Diamondback Energy, Inc.",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001140361-24-006881"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2024-02-12T13:32:33.000Z"
+   ],
+   "items": [
+    "1.01,2.02,3.02,7.01,8.01,9.01"
+   ],
+   "primaryDocument": [
+    "ny20021341x1_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

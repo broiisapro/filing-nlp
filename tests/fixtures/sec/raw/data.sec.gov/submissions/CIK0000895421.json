@@ -1,0 +1,21 @@
+{
+ "cik": "0000895421",
+ "name": "MORGAN STANLEY",
+ "filings": {
+  "recent": {
+   "accessionNumber": [],
+   "form": [],
+   "acceptanceDateTime": [],
+   "items": [],
+   "primaryDocument": []
+  },
+  "files": [
+   {
+    "name": "CIK0000895421-submissions-025.json",
+    "filingCount": 2020,
+    "filingFrom": "2021-09-23",
+    "filingTo": "2021-12-08"
+   }
+  ]
+ }
+}
