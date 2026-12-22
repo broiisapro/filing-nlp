@@ -50,6 +50,28 @@ class Run:
         return self.split == "test" and not self.practice
 
 
+def names_problem(names: list[str]) -> str | None:
+    """Model names become file names, so only plain ones are allowed, and each once."""
+    for name, count in Counter(names).items():
+        if not _NAME.fullmatch(name):
+            return f"not a model name: {name!r}"
+        if count > 1:
+            return f"{name} is listed twice"
+    return None
+
+
+def load_all(
+    names: list[str], corpus: pl.DataFrame, folder: Path | str, split: str
+) -> dict[str, Candidate | None]:
+    """Every model's answers, None for a model without predictions, which is also printed."""
+    loaded = {name: load_candidate(name, corpus, folder, split) for name in names}
+    for name, candidate in loaded.items():
+        if candidate is None:
+            path = predictions_path(folder, name)
+            print(f"{name}: no predictions at {path}, treated as pending", file=sys.stderr)
+    return loaded
+
+
 def _groups(candidate: Candidate) -> dict[str, NDArray[np.bool_]]:
     unseen = candidate.rows.heldout_company
     return {"all_companies": np.ones_like(unseen), "unseen_companies": unseen}
@@ -140,11 +162,7 @@ def _first(candidate: Candidate, limit: int | None) -> Candidate:
 
 def _evaluate(args: argparse.Namespace) -> int:
     corpus = schemas.read_corpus(args.corpus)
-    loaded = {name: load_candidate(name, corpus, args.preds, args.split) for name in args.models}
-    for name, candidate in loaded.items():
-        if candidate is None:
-            path = predictions_path(args.preds, name)
-            print(f"{name}: no predictions at {path}, shown as pending", file=sys.stderr)
+    loaded = load_all(args.models, corpus, args.preds, args.split)
     whole = [candidate for candidate in loaded.values() if candidate is not None]
     if not whole:
         print("eval failed: none of these models has predictions", file=sys.stderr)
@@ -189,10 +207,7 @@ def run(args: argparse.Namespace) -> int:
     if args.task != "events":
         print(f"--task {args.task} is not available yet", file=sys.stderr)
         return 2
-    wrong = [name for name in args.models if not _NAME.fullmatch(name)]
-    twice = [name for name, count in Counter(args.models).items() if count > 1]
-    if wrong or twice:
-        problem = f"not a model name: {wrong[0]!r}" if wrong else f"{twice[0]} is listed twice"
+    if problem := names_problem(args.models):
         print(f"eval: {problem}", file=sys.stderr)
         return 2
     try:
