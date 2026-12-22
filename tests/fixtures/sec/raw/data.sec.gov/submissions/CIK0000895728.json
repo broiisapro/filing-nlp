@@ -1,0 +1,24 @@
+{
+ "cik": "0000895728",
+ "name": "ENBRIDGE INC",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001104659-22-005537"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2022-01-19T22:41:34.000Z"
+   ],
+   "items": [
+    "5.03,9.01"
+   ],
+   "primaryDocument": [
+    "tm223324d1_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

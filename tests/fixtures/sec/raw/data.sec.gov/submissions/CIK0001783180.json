@@ -1,0 +1,24 @@
+{
+ "cik": "0001783180",
+ "name": "CARRIER GLOBAL Corp",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001140361-24-000034"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2024-01-02T14:26:58.000Z"
+   ],
+   "items": [
+    "1.01,2.01,2.03,5.02,7.01,9.01"
+   ],
+   "primaryDocument": [
+    "ef20016935_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

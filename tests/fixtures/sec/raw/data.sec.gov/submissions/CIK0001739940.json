@@ -1,0 +1,24 @@
+{
+ "cik": "0001739940",
+ "name": "Cigna Group",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001140361-25-042597"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2025-11-18T21:15:46.000Z"
+   ],
+   "items": [
+    "8.01"
+   ],
+   "primaryDocument": [
+    "ef20059558_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "cik": "0000101829",
+ "name": "RTX Corp",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000101829-19-000004"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2019-01-24T01:28:58.000Z"
+   ],
+   "items": [
+    "2.01,9.01"
+   ],
+   "primaryDocument": [
+    "a2018-12x318xkaer.htm"
+   ]
+  },
+  "files": []
+ }
+}
