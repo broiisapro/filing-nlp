@@ -89,6 +89,12 @@ def test_splits_match_the_schema() -> None:
     assert cli.SPLITS == schemas.SPLITS
 
 
+def test_only_predict_can_take_all_splits_at_once() -> None:
+    assert parse("predict --model m --out x.parquet --split all").split == "all"
+    with pytest.raises(SystemExit):
+        parse("eval --models tfidf --split all")
+
+
 @pytest.mark.parametrize(
     "line",
     [
