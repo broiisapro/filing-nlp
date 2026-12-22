@@ -33,7 +33,7 @@ class Run:
 
     split: str
     practice: bool
-    limit: int | None
+    limit: int | None  # None when every filing of the split was scored
     corpus_sha256: str
     seed: int
 
@@ -115,6 +115,7 @@ def model_report(candidate: Candidate, run: Run) -> dict[str, Any]:
         "model": candidate.name,
         "model_version": candidate.version,
         "split": run.split,
+        "limit": run.limit,
         "practice": run.practice,
         "corpus_sha256": run.corpus_sha256,
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -171,11 +172,11 @@ def _evaluate(args: argparse.Namespace) -> int:
     run = Run(
         split=args.split,
         practice=ledger.is_practice(whole[0].rows.accessions),
-        limit=args.limit,
+        limit=args.limit if args.limit and args.limit < len(whole[0].rows.accessions) else None,
         corpus_sha256=schemas.file_sha256(args.corpus),
         seed=metrics.BOOTSTRAP_SEED if args.seed is None else args.seed,
     )
-    candidates = [_first(candidate, args.limit) for candidate in whole]
+    candidates = [_first(candidate, run.limit) for candidate in whole]
     if run.counts_as_test:
         ledger.record(
             [(candidate.name, candidate.version) for candidate in candidates],

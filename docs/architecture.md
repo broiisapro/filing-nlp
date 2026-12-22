@@ -51,6 +51,8 @@ The models never talk to the evaluation directly. Each writes a predictions file
 
 The shared file shapes are checked on every read and write, so a part that produces a wrong table fails there and not three steps later.
 
+More on each part: [corpus and leakage](corpus.md), [models](models.md), [evaluation](evaluation.md).
+
 ## Labels
 
 Nobody labels filings by hand. When a company files an 8-K it states which items the filing reports, and EDGAR publishes that list. `configs/labels.yaml` keeps the eleven items used as labels and groups every other item as `other`.
@@ -74,7 +76,7 @@ The label is printed in the filing, as a heading such as "Item 2.02 Results of O
 
 Nothing marks where text was removed, because a marker would be a clue too.
 
-Two checks guard this. The whole cleaned corpus is scanned for item codes and titles, and building it fails on any hit. A second TF-IDF model that sees only the first 200 characters of each filing is also trained: if it does nearly as well as the full one, something is still leaking.
+The whole cleaned corpus is scanned for item codes and titles, and building it fails on any hit. A second check is not part of any command yet: the TF-IDF model can be trained on only the first 200 characters of each filing, and if that did nearly as well as on the full text, something would still be leaking.
 
 ## Splits
 
@@ -94,7 +96,7 @@ The companies are chosen from today's largest, so companies that have since disa
 
 **TF-IDF** uses words and word pairs, with class weights for rare labels. Its vocabulary is learned from train only.
 
-**The LLM baseline** gets one prompt per filing and must answer in JSON. An answer that cannot be read counts as predicting no label and stays in the results, because dropping it would flatter the score. Replies are recorded with a hash of the prompt, so the comparison can be run again without a key, and a recording made with another prompt is refused.
+**The LLM baseline** gets one prompt per filing and must answer in JSON. An answer that cannot be read counts as predicting no label and stays in the results, because dropping it would flatter the score. Replies are recorded with a hash of the prompt, so that a comparison can be run again from the recordings without a key, and a recording made with another prompt is refused. No recordings of real replies are committed yet.
 
 **The fine-tuned encoder** is ModernBERT-base. It reads 512 tokens: the start of the filing and its end. The choice against DeBERTa-v3-small is settled, on [measurements on Apple's GPU](../benchmarks/encoder-choice.md). Using DeBERTa instead would also need `sentencepiece` added to the dependencies.
 
@@ -103,7 +105,7 @@ The companies are chosen from today's largest, so companies that have since disa
 - Decision thresholds are chosen on validation only; the code refuses other rows.
 - Micro and macro F1, per-label precision and recall, subset accuracy and calibration error. The LLM baseline gives yes or no answers, so calibration does not apply to it.
 - 95% intervals come from resampling filings. One model is said to beat another only if the interval of the difference excludes zero.
-- Every scoring of the test split is logged, and reports say how many there have been.
+- Every scoring of the real test split is logged, and reports say how many there have been. Practice runs on the committed filings are not logged.
 
 ## Choices and reasons
 

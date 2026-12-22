@@ -1,7 +1,6 @@
 """The `build-corpus` command: from fetched filings to `corpus.parquet`, without the network."""
 
 import argparse
-import json
 import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -13,7 +12,7 @@ from pathlib import Path
 import polars as pl
 
 from filing_nlp.corpus.clean import clean_html, decode_html
-from filing_nlp.corpus.fetch import UNAVAILABLE_NAME, UNIVERSE_NAME
+from filing_nlp.corpus.fetch import UNIVERSE_NAME, read_unavailable
 from filing_nlp.corpus.filings import list_filings
 from filing_nlp.corpus.labels import labels_for
 from filing_nlp.corpus.leakage import find_traces
@@ -121,8 +120,7 @@ def _print_counts(corpus: pl.DataFrame, dropped: Counter[str]) -> None:
 def _build(root: Path, out: Path, limit: int | None) -> int:
     rules = load_split_rules()
     companies = load_universe(root / UNIVERSE_NAME)[:limit]
-    notes = root / UNAVAILABLE_NAME
-    unavailable = set(json.loads(notes.read_text())) if notes.is_file() else set()
+    unavailable = read_unavailable(root)
     dropped: Counter[str] = Counter()
     with SecClient(root, offline=True) as sec:
         listed = list_filings(sec, companies, rules)
@@ -150,6 +148,9 @@ def _build(root: Path, out: Path, limit: int | None) -> int:
 
 def run(args: argparse.Namespace) -> int:
     root = Path(args.fixtures if args.offline else args.data)
+    if args.offline and (Path(args.out) / UNIVERSE_NAME).exists():
+        print(f"{args.out} holds fetched filings; choose another --out", file=sys.stderr)
+        return 2
     try:
         return _build(root, Path(args.out), args.limit)
     except (FileNotFoundError, NotInCache) as error:
