@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from filing_nlp.interfaces import Completion, Message
 
 SUFFIX = ".jsonl.gz"
+DEFAULT_FOLDER = Path("recordings") / "events"  # the committed answers for the 8-K task
 _GZIP_MAGIC = b"\x1f\x8b"
 
 
@@ -119,6 +120,27 @@ def read_recording(path: Path) -> tuple[list[Record], bool]:
     return records, False
 
 
+def read_folder(folder: Path | str) -> tuple[list[Record], list[Path]]:
+    """Every answer in a folder, and the files whose last answer was lost."""
+    records: list[Record] = []
+    cut_short = []
+    for path in sorted(Path(folder).glob(f"*{SUFFIX}")):
+        found, cut = read_recording(path)
+        records += found
+        if cut:
+            cut_short.append(path)
+    return records, cut_short
+
+
+def newest_per_filing(records: list[Record]) -> dict[str, Record]:
+    newest: dict[str, Record] = {}
+    for record in records:
+        kept = newest.get(record.accession)
+        if kept is None or record.date >= kept.date:
+            newest[record.accession] = record
+    return newest
+
+
 class RecordedProvider:
     """Replays the answer recorded for one filing."""
 
@@ -147,22 +169,13 @@ class Recordings:
 
     @classmethod
     def load(cls, folder: Path | str, prompt_hash: str) -> "Recordings":
-        records: dict[str, Record] = {}
-        cut_short = []
-        for path in sorted(Path(folder).glob(f"*{SUFFIX}")):
-            found, cut = read_recording(path)
-            if cut:
-                cut_short.append(path)
-            for record in found:
-                if record.prompt_hash != prompt_hash:
-                    raise StaleRecording(
-                        f"{path.name} was recorded with a different prompt; "
-                        "move it out of the folder or go back to that prompt"
-                    )
-                kept = records.get(record.accession)
-                if kept is None or record.date >= kept.date:
-                    records[record.accession] = record
-        return cls(records, cut_short)
+        records, cut_short = read_folder(folder)
+        if any(record.prompt_hash != prompt_hash for record in records):
+            raise StaleRecording(
+                f"{folder} holds answers to a different prompt; "
+                "move them out of the folder or go back to that prompt"
+            )
+        return cls(newest_per_filing(records), cut_short)
 
     def __len__(self) -> int:
         return len(self.records)
