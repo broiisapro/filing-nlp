@@ -1,0 +1,345 @@
+"""The `eval` command: what it scores, what it refuses, what it writes down."""
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+import pytest
+
+from filing_nlp import schemas
+from filing_nlp.cli import main
+from filing_nlp.eval import ledger
+from filing_nlp.eval.metrics import score
+from filing_nlp.eval.rows import scored_rows
+
+IS_TEST = pl.col("split") == "test"
+
+
+@pytest.fixture(autouse=True)
+def ledger_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Never the real ledger. The made-up corpus counts as real unless a test says otherwise."""
+    path = tmp_path / "ledger" / "test-evaluations.jsonl"
+    monkeypatch.setattr(ledger, "LEDGER_PATH", path)
+    return path
+
+
+@pytest.fixture
+def preds(predictions_df: pl.DataFrame, tmp_path: Path) -> Path:
+    """`ft` with probabilities and thresholds, and `llm` with yes or no and one abstention."""
+    folder = tmp_path / "preds"
+    probs = schemas.prob_columns()
+    fine_tuned = predictions_df.with_columns(
+        pl.lit("ft").alias("model"), pl.lit("ft-abc").alias("model_version"), abstained=False
+    )
+    schemas.write_predictions(fine_tuned, folder / "ft.parquet")
+    schemas.write_thresholds(
+        dict.fromkeys(schemas.label_keys(), 0.5), folder / "ft.thresholds.json"
+    )
+    # The second test filing, because the first is already answered wrong.
+    abstains = pl.col("accession") == predictions_df.filter(IS_TEST)["accession"][1]
+    yes_or_no = predictions_df.with_columns(
+        pl.lit("llm").alias("model"),
+        pl.lit("llm-1").alias("model_version"),
+        abstains.alias("abstained"),
+        *(
+            pl.when(abstains).then(0.0).otherwise((pl.col(p) >= 0.5).cast(pl.Float64)).alias(p)
+            for p in probs
+        ),
+    )
+    schemas.write_predictions(yes_or_no, folder / "llm.parquet")
+    return folder
+
+
+def _eval(corpus: Path, preds: Path, out: Path, models: str, *more: str) -> int:
+    paths = ["--corpus", str(corpus), "--preds", str(preds), "--out", str(out)]
+    return main(["eval", *paths, "--models", models, *more])
+
+
+def _json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _ledger(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_eval_writes_a_report_per_model_and_a_comparison(
+    corpus_path: Path, preds: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "reports"
+    assert _eval(corpus_path, preds, out, "tfidf,llm,ft") == 0
+    names = ["comparison.md", "eval-ft.json", "eval-llm.json", "eval-tfidf.json"]
+    assert sorted(path.name for path in out.iterdir()) == names
+    printed = capsys.readouterr().out
+    assert all(name in printed for name in names)
+
+    table = (out / "comparison.md").read_text(encoding="utf-8")
+    assert "## All companies" in table and "## Unseen companies" in table
+    assert "pending" not in table
+    assert str(tmp_path) not in table  # results are published; local folders are not
+
+
+def test_the_report_holds_the_scores_of_all_and_of_unseen_companies(
+    corpus_df: pl.DataFrame, corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft") == 0
+    report = _json(tmp_path / "r" / "eval-ft.json")
+    rows = scored_rows(corpus_df, schemas.read_predictions(preds / "ft.parquet"), "test")
+    for group, chosen in (
+        ("all_companies", np.ones(len(rows.truth), dtype=bool)),
+        ("unseen_companies", rows.heldout_company),
+    ):
+        expected = score(rows.truth[chosen], rows.probs[chosen] >= 0.5, schemas.label_keys())
+        got = report[group]
+        assert got["filings"] == expected.filings == chosen.sum()
+        assert got["macro_f1"]["value"] == pytest.approx(expected.macro_f1)
+        assert got["macro_f1"]["low"] <= got["macro_f1"]["value"] <= got["macro_f1"]["high"]
+        assert got["micro_f1"]["value"] == pytest.approx(expected.micro_f1)
+        assert got["subset_accuracy"]["value"] == pytest.approx(expected.subset_accuracy)
+        for key, label in expected.per_label.items():
+            assert got["per_label"][key]["f1"] == pytest.approx(label.f1)
+            assert got["per_label"][key]["support"] == label.support
+    assert report["unseen_companies"]["filings"] < report["all_companies"]["filings"]
+    assert report["model_version"] == "ft-abc"
+    assert report["split"] == "test"
+    assert report["corpus_sha256"] == schemas.file_sha256(corpus_path)
+    assert report["bootstrap"] == {"samples": 1000, "seed": 13, "level": 0.95}
+
+
+def test_calibration_is_not_applicable_to_yes_or_no_answers(
+    corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "llm,ft") == 0
+    llm, ft = _json(tmp_path / "r" / "eval-llm.json"), _json(tmp_path / "r" / "eval-ft.json")
+    assert llm["all_companies"]["calibration_error"] == "not applicable"
+    # Every probability is 0.9 or 0.1, so the error is a real number above zero.
+    assert 0 < ft["all_companies"]["calibration_error"]["mean"] < 1
+    table = (tmp_path / "r" / "comparison.md").read_text()
+    assert next(line for line in table.splitlines() if line.startswith("| llm")).count(
+        "not applicable"
+    )
+
+
+def test_abstentions_are_counted_and_cost_recall(
+    corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "llm,ft") == 0
+    llm, ft = _json(tmp_path / "r" / "eval-llm.json"), _json(tmp_path / "r" / "eval-ft.json")
+    assert llm["all_companies"]["abstained"] == 1
+    assert ft["all_companies"]["abstained"] == 0
+    assert llm["all_companies"]["filings"] == ft["all_companies"]["filings"]
+    # They answer alike everywhere else.
+    assert llm["all_companies"]["micro_recall"] < ft["all_companies"]["micro_recall"]
+
+
+def test_a_missing_model_is_pending(
+    corpus_path: Path, preds: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (preds / "llm.parquet").unlink()
+    (preds / "ft.parquet").unlink()
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,llm,ft") == 0
+    lines = (tmp_path / "r" / "comparison.md").read_text().splitlines()
+    assert [line for line in lines if line.startswith("| llm | pending key |")]
+    assert [line for line in lines if line.startswith("| ft | pending |")]
+    assert not (tmp_path / "r" / "eval-ft.json").exists()
+    assert "ft.parquet" in capsys.readouterr().err
+
+
+def test_only_missing_models_is_a_failure(corpus_path: Path, preds: Path, tmp_path: Path) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "nothing,here") == 1
+    assert not (tmp_path / "r").exists()
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_missing_or_extra_rows_are_refused_and_nothing_is_written(
+    change: str,
+    corpus_path: Path,
+    preds: Path,
+    tmp_path: Path,
+    ledger_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = preds / "ft.parquet"
+    whole = schemas.read_predictions(path)
+    test_rows = whole.filter(IS_TEST)
+    if change == "missing":
+        changed = whole.filter(pl.col("accession") != test_rows["accession"][0])
+    else:
+        extra = test_rows.head(1).with_columns(pl.lit("0000009999-24-000001").alias("accession"))
+        changed = pl.concat([whole, extra])
+    schemas.write_predictions(changed, path)
+
+    assert _eval(corpus_path, preds, tmp_path / "r", "llm,ft") == 1
+    assert "ft" in capsys.readouterr().err
+    assert not (tmp_path / "r").exists()
+    assert _ledger(ledger_path) == []
+
+
+def test_probabilities_without_thresholds_are_refused(
+    corpus_path: Path, preds: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (preds / "ft.thresholds.json").unlink()
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft") == 1
+    assert "ft.thresholds.json" in capsys.readouterr().err
+
+
+# The ledger
+
+
+def test_every_scoring_of_the_test_split_is_recorded(
+    corpus_path: Path, preds: Path, tmp_path: Path, ledger_path: Path
+) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "llm,ft") == 0
+    first = _ledger(ledger_path)
+    assert [entry["model"] for entry in first] == ["llm", "ft"]
+    assert [entry["model_version"] for entry in first] == ["llm-1", "ft-abc"]
+    for entry in first:
+        assert entry["corpus_sha256"] == schemas.file_sha256(corpus_path)
+        assert entry["filings"] == 14
+        assert entry["time"].endswith("+00:00")
+        assert set(entry) >= {"commit", "uncommitted_changes"}
+
+    # Another folder for the reports does not hide a run.
+    assert _eval(corpus_path, preds, tmp_path / "elsewhere", "ft") == 0
+    assert _ledger(ledger_path)[:2] == first
+    assert len(_ledger(ledger_path)) == 3
+    table = (tmp_path / "elsewhere" / "comparison.md").read_text()
+    assert "ft: 2 runs, 1 version" in table
+    assert _json(tmp_path / "elsewhere" / "eval-ft.json")["test_runs"] == 2
+
+
+def test_other_splits_are_not_recorded(
+    corpus_path: Path, preds: Path, tmp_path: Path, ledger_path: Path
+) -> None:
+    out = tmp_path / "r"
+    assert _eval(corpus_path, preds, out, "tfidf,ft", "--split", "validation") == 0
+    assert _ledger(ledger_path) == []
+    names = sorted(path.name for path in out.iterdir())
+    assert names == [
+        "comparison-validation.md",
+        "eval-ft-validation.json",
+        "eval-tfidf-validation.json",
+    ]
+    assert "tuned on these filings" in (out / "comparison-validation.md").read_text()
+
+
+def test_the_committed_test_filings_are_practice(
+    corpus_df: pl.DataFrame,
+    corpus_path: Path,
+    preds: Path,
+    tmp_path: Path,
+    ledger_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    practice = tmp_path / "accessions.txt"
+    monkeypatch.setattr(ledger, "PRACTICE_LIST", practice)
+    known = corpus_df.filter(IS_TEST).select("cik", "accession").rows()
+    practice.write_text("".join(f"{cik} {accession}\n" for cik, accession in known))
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft") == 0
+    assert _ledger(ledger_path) == []
+    assert _json(tmp_path / "r" / "eval-ft-practice.json")["practice"] is True
+    assert "Practice run" in (tmp_path / "r" / "comparison-practice.md").read_text()
+
+    # One filing from outside that list makes it a real run.
+    practice.write_text("".join(f"{cik} {accession}\n" for cik, accession in known[1:]))
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft", "--limit", "3") == 0
+    assert [entry["filings"] for entry in _ledger(ledger_path)] == [3]
+    assert (tmp_path / "r" / "eval-ft-first-3.json").exists()
+
+
+def test_the_real_practice_list_is_the_committed_filings() -> None:
+    listed = ledger.practice_accessions()
+    assert len(listed) == 50
+    assert ledger.is_practice(sorted(listed)[:10])
+    assert not ledger.is_practice([*sorted(listed)[:10], "0000009999-24-000001"])
+
+
+def test_an_unreadable_practice_list_means_real(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ledger, "PRACTICE_LIST", tmp_path / "gone.txt")
+    assert not ledger.is_practice(["0000009999-24-000001"])
+
+
+def test_a_run_says_whether_the_code_was_committed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ledger, "ROOT", tmp_path)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    assert ledger.current_commit() == (None, None)  # not a repository
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "comparison.md").write_text("results")
+    assert ledger.current_commit()[1] is False
+    (tmp_path / "new_module.py").write_text("x = 1")
+    assert ledger.current_commit()[1] is True
+
+
+# Differences
+
+
+def _row(table: str, start: str) -> str:
+    return next(line for line in table.splitlines() if line.startswith(start))
+
+
+def test_a_model_against_a_copy_of_itself_is_no_clear_difference(
+    corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    for suffix in (".parquet", ".thresholds.json"):
+        (preds / f"copy{suffix}").write_bytes((preds / f"ft{suffix}").read_bytes())
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft,copy") == 0
+    table = (tmp_path / "r" / "comparison.md").read_text()
+    assert "0.000 (0.000 to 0.000)" in _row(table, "| copy minus ft |")
+    assert "no clear difference" in _row(table, "| copy minus ft |")
+
+
+def test_a_clear_gap_names_the_better_model(
+    corpus_df: pl.DataFrame, corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    ft = schemas.read_predictions(preds / "ft.parquet")
+    truth = dict(corpus_df.select("accession", "labels").iter_rows())
+    for name, right in (("good", 1.0), ("bad", 0.0)):
+        columns = [
+            pl.Series(
+                f"prob_{key}",
+                [right if key in truth[a] else 1 - right for a in ft["accession"]],
+            )
+            for key in schemas.label_keys()
+        ]
+        table = ft.with_columns(pl.lit(name).alias("model"), *columns)
+        schemas.write_predictions(table, preds / f"{name}.parquet")
+    assert _eval(corpus_path, preds, tmp_path / "r", "bad,good") == 0
+    assert "good scores higher" in _row(
+        (tmp_path / "r" / "comparison.md").read_text(), "| good minus bad |"
+    )
+    assert _eval(corpus_path, preds, tmp_path / "r", "good,bad") == 0
+    assert "good scores higher" in _row(
+        (tmp_path / "r" / "comparison.md").read_text(), "| bad minus good |"
+    )
+
+
+# Wrong usage
+
+
+@pytest.mark.parametrize("models", ["../ft", "ft,ft", "FT"])
+def test_model_names_must_be_plain_and_listed_once(
+    models: str, corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", models) == 2
+
+
+def test_the_guidance_task_is_not_available_yet(
+    corpus_path: Path, preds: Path, tmp_path: Path
+) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft", "--task", "guidance") == 2
+
+
+def test_a_missing_corpus_is_a_plain_message(
+    preds: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _eval(tmp_path / "none.parquet", preds, tmp_path / "r", "ft") == 1
+    assert "none.parquet" in capsys.readouterr().err

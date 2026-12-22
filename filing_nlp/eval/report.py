@@ -1,0 +1,202 @@
+"""`filing-nlp eval`: score models on the same filings and compare them.
+
+Every model's rows are checked before anything is scored, and a real run on the test split
+is recorded before any score is written.
+"""
+
+import argparse
+import re
+import sys
+from collections import Counter
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
+from itertools import combinations
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+from numpy.typing import NDArray
+
+from filing_nlp import schemas
+from filing_nlp.eval import ledger, metrics
+from filing_nlp.eval.candidates import Candidate, load_candidate, predictions_path
+from filing_nlp.eval.comparison import NOT_APPLICABLE, render
+from filing_nlp.eval.files import write_json, write_text
+
+_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
+@dataclass(frozen=True)
+class Run:
+    """What was scored. The same for every model in the comparison."""
+
+    split: str
+    practice: bool
+    limit: int | None
+    corpus_sha256: str
+    seed: int
+
+    @property
+    def suffix(self) -> str:
+        """Only a full run on the real test filings gets the plain file names."""
+        parts = [] if self.split == "test" else [self.split]
+        parts += ["practice"] if self.practice else []
+        parts += [f"first-{self.limit}"] if self.limit else []
+        return "".join(f"-{part}" for part in parts)
+
+    @property
+    def counts_as_test(self) -> bool:
+        return self.split == "test" and not self.practice
+
+
+def _groups(candidate: Candidate) -> dict[str, NDArray[np.bool_]]:
+    unseen = candidate.rows.heldout_company
+    return {"all_companies": np.ones_like(unseen), "unseen_companies": unseen}
+
+
+def _calibration(candidate: Candidate, chosen: NDArray[np.bool_]) -> Any:
+    if candidate.yes_or_no:
+        return NOT_APPLICABLE
+    answered = chosen & ~candidate.rows.abstained
+    if not answered.any():
+        return NOT_APPLICABLE
+    errors = metrics.calibration_errors(
+        candidate.rows.probs[answered], candidate.rows.truth[answered], schemas.label_keys()
+    )
+    return {"mean": float(np.mean(list(errors.values()))), "per_label": errors}
+
+
+def _score_group(
+    candidate: Candidate, chosen: NDArray[np.bool_], seed: int
+) -> dict[str, Any] | None:
+    """None if the split has no such filings."""
+    if not chosen.any():
+        return None
+    truth, decided = candidate.rows.truth[chosen], candidate.decided[chosen]
+    scores = metrics.score(truth, decided, schemas.label_keys())
+    intervals = metrics.bootstrap_intervals(truth, decided, seed=seed)
+    return {
+        "filings": scores.filings,
+        "abstained": int(candidate.rows.abstained[chosen].sum()),
+        **{name: asdict(interval) for name, interval in intervals.items()},
+        "micro_precision": scores.micro_precision,
+        "micro_recall": scores.micro_recall,
+        "calibration_error": _calibration(candidate, chosen),
+        "per_label": {key: asdict(label) for key, label in scores.per_label.items()},
+    }
+
+
+def model_report(candidate: Candidate, run: Run) -> dict[str, Any]:
+    commit, changed = ledger.current_commit()
+    return {
+        "model": candidate.name,
+        "model_version": candidate.version,
+        "split": run.split,
+        "practice": run.practice,
+        "corpus_sha256": run.corpus_sha256,
+        "time": datetime.now(UTC).isoformat(timespec="seconds"),
+        "commit": commit,
+        "uncommitted_changes": changed,
+        "test_runs": ledger.runs(candidate.name)[0] if run.counts_as_test else None,
+        "bootstrap": {"samples": metrics.BOOTSTRAP_SAMPLES, "seed": run.seed, "level": 0.95},
+        "thresholds": candidate.thresholds,
+        **{
+            group: _score_group(candidate, chosen, run.seed)
+            for group, chosen in _groups(candidate).items()
+        },
+    }
+
+
+def differences(candidates: list[Candidate], seed: int) -> dict[str, list[dict[str, Any]]]:
+    """For each group of companies, every later model minus every earlier one."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    for earlier, later in combinations(candidates, 2):
+        for group, chosen in _groups(later).items():
+            if not chosen.any():
+                continue
+            gaps = metrics.paired_differences(
+                later.rows.truth[chosen], later.decided[chosen], earlier.decided[chosen], seed=seed
+            )
+            found.setdefault(group, []).append(
+                {"model": later.name, "minus": earlier.name, "gaps": gaps}
+            )
+    return found
+
+
+def _first(candidate: Candidate, limit: int | None) -> Candidate:
+    """The first filings only. The files were already checked against the whole split."""
+    rows = candidate.rows
+    cut = replace(
+        rows,
+        accessions=rows.accessions[:limit],
+        truth=rows.truth[:limit],
+        probs=rows.probs[:limit],
+        abstained=rows.abstained[:limit],
+        heldout_company=rows.heldout_company[:limit],
+    )
+    return replace(candidate, rows=cut)
+
+
+def _evaluate(args: argparse.Namespace) -> int:
+    corpus = schemas.read_corpus(args.corpus)
+    loaded = {name: load_candidate(name, corpus, args.preds, args.split) for name in args.models}
+    for name, candidate in loaded.items():
+        if candidate is None:
+            path = predictions_path(args.preds, name)
+            print(f"{name}: no predictions at {path}, shown as pending", file=sys.stderr)
+    whole = [candidate for candidate in loaded.values() if candidate is not None]
+    if not whole:
+        print("eval failed: none of these models has predictions", file=sys.stderr)
+        return 1
+
+    run = Run(
+        split=args.split,
+        practice=ledger.is_practice(whole[0].rows.accessions),
+        limit=args.limit,
+        corpus_sha256=schemas.file_sha256(args.corpus),
+        seed=metrics.BOOTSTRAP_SEED if args.seed is None else args.seed,
+    )
+    candidates = [_first(candidate, args.limit) for candidate in whole]
+    if run.counts_as_test:
+        ledger.record(
+            [(candidate.name, candidate.version) for candidate in candidates],
+            run.corpus_sha256,
+            len(candidates[0].rows.accessions),
+        )
+
+    reports = {candidate.name: model_report(candidate, run) for candidate in candidates}
+    comparison = render(
+        {name: reports.get(name) for name in args.models},
+        differences(candidates, run.seed),
+        {name: ledger.runs(name) for name in reports} if run.counts_as_test else None,
+    )
+    out = Path(args.out)
+    for name, report in reports.items():
+        write_json(report, out / f"eval-{name}{run.suffix}.json")
+    write_text(comparison, out / f"comparison{run.suffix}.md")
+    for name, report in reports.items():
+        macro = report["all_companies"]["macro_f1"]
+        print(
+            f"{name}: macro F1 {macro['value']:.3f}, 95% interval {macro['low']:.3f} to "
+            f"{macro['high']:.3f}, {out / f'eval-{name}{run.suffix}.json'}"
+        )
+    print(f"comparison: {out / f'comparison{run.suffix}.md'}")
+    return 0
+
+
+def run(args: argparse.Namespace) -> int:
+    if args.task != "events":
+        print(f"--task {args.task} is not available yet", file=sys.stderr)
+        return 2
+    wrong = [name for name in args.models if not _NAME.fullmatch(name)]
+    twice = [name for name, count in Counter(args.models).items() if count > 1]
+    if wrong or twice:
+        problem = f"not a model name: {wrong[0]!r}" if wrong else f"{twice[0]} is listed twice"
+        print(f"eval: {problem}", file=sys.stderr)
+        return 2
+    try:
+        return _evaluate(args)
+    except (OSError, ValueError, pl.exceptions.PolarsError) as error:
+        print(f"eval failed: {error}", file=sys.stderr)
+        return 1
