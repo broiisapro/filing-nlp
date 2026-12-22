@@ -1,0 +1,2 @@
+# Kept byte for byte: the manifest holds a hash of every file.
+raw/** -text -diff linguist-vendored

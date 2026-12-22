@@ -1,0 +1,24 @@
+{
+ "cik": "0001730168",
+ "name": "Broadcom Inc.",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001140361-24-033072"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2024-07-12T20:52:58.000Z"
+   ],
+   "items": [
+    "5.03,8.01,9.01"
+   ],
+   "primaryDocument": [
+    "ny20032136x6_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

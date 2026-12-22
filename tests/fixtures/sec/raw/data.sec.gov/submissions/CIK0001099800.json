@@ -1,0 +1,24 @@
+{
+ "cik": "0001099800",
+ "name": "Edwards Lifesciences Corp",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001193125-23-043538"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2023-02-21T21:30:53.000Z"
+   ],
+   "items": [
+    "5.03,9.01"
+   ],
+   "primaryDocument": [
+    "d452156d8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

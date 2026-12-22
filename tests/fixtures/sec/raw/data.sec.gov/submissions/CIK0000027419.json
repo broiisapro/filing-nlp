@@ -1,0 +1,24 @@
+{
+ "cik": "0000027419",
+ "name": "TARGET CORP",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000027419-23-000041"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2023-10-18T20:40:20.000Z"
+   ],
+   "items": [
+    "1.01,1.02,2.03"
+   ],
+   "primaryDocument": [
+    "tgt-20231018.htm"
+   ]
+  },
+  "files": []
+ }
+}

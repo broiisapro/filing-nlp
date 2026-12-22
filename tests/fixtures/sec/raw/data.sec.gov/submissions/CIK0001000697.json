@@ -1,0 +1,29 @@
+{
+ "cik": "0001000697",
+ "name": "WATERS CORP /DE/",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001193125-23-146126",
+    "0001193125-22-304473"
+   ],
+   "form": [
+    "8-K",
+    "8-K/A"
+   ],
+   "acceptanceDateTime": [
+    "2023-05-16T20:21:02.000Z",
+    "2022-12-14T14:42:08.000Z"
+   ],
+   "items": [
+    "2.01,7.01,9.01",
+    "5.02"
+   ],
+   "primaryDocument": [
+    "d462926d8k.htm",
+    "d496650d8ka.htm"
+   ]
+  },
+  "files": []
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "cik": "0000027904",
+ "name": "DELTA AIR LINES, INC.",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001683168-20-001252"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2020-04-22T11:00:42.000Z"
+   ],
+   "items": [
+    "1.01,2.02,5.02,9.01"
+   ],
+   "primaryDocument": [
+    "delta_i8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

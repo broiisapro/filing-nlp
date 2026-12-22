@@ -1,0 +1,21 @@
+{
+ "cik": "0000014272",
+ "name": "BRISTOL MYERS SQUIBB CO",
+ "filings": {
+  "recent": {
+   "accessionNumber": [],
+   "form": [],
+   "acceptanceDateTime": [],
+   "items": [],
+   "primaryDocument": []
+  },
+  "files": [
+   {
+    "name": "CIK0000014272-submissions-001.json",
+    "filingCount": 2000,
+    "filingFrom": "2006-03-01",
+    "filingTo": "2019-03-29"
+   }
+  ]
+ }
+}
