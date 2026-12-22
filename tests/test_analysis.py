@@ -228,11 +228,14 @@ def test_test_mistakes_are_shown_only_after_a_recorded_scoring(
 
     assert _errors(tmp_path, split="test") == 1
     assert "filing-nlp eval" in capsys.readouterr().err
-    assert not (tmp_path / "reports").exists()
-
     evaluate = ["eval", "--corpus", str(corpus_path), "--preds", str(tmp_path / "preds")]
-    assert main([*evaluate, "--out", str(tmp_path / "reports"), "--models", "ft"]) == 0
+    evaluate += ["--out", str(tmp_path / "reports"), "--models", "ft"]
+    # Scoring a few filings doesn't put the rest on record.
+    assert main([*evaluate, "--limit", "13"]) == 0
+    assert _errors(tmp_path, split="test") == 1
+    assert main(evaluate) == 0
     recorded = ledger_path.read_text()
+    assert not list((tmp_path / "reports").glob("errors-*"))
     assert _errors(tmp_path, split="test") == 0
     assert _report(tmp_path, "ft")["mistakes"]
     assert ledger_path.read_text() == recorded

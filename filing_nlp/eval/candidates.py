@@ -65,6 +65,9 @@ def load_candidate(
     else:
         return None
 
+    written_as = predictions["model"][0]
+    if written_as != name:
+        raise CandidateError(f"{path} holds predictions of {written_as!r}, not of {name!r}")
     try:
         rows = scored_rows(corpus, predictions, split)
     except ValueError as error:

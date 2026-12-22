@@ -187,6 +187,39 @@ def test_probabilities_without_thresholds_are_refused(
     assert "ft.thresholds.json" in capsys.readouterr().err
 
 
+def test_a_file_of_another_model_is_refused(
+    corpus_path: Path,
+    preds: Path,
+    tmp_path: Path,
+    ledger_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (preds / "ft.parquet").write_bytes((preds / "llm.parquet").read_bytes())
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft") == 1
+    message = capsys.readouterr().err
+    assert "ft.parquet" in message and "'llm'" in message
+    assert not (tmp_path / "r").exists()
+    assert _ledger(ledger_path) == []
+
+
+def test_a_limited_run_says_so(corpus_path: Path, preds: Path, tmp_path: Path) -> None:
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft", "--limit", "1") == 0
+    page = (tmp_path / "r" / "comparison-first-1.md").read_text()
+    assert page.startswith("# Model comparison on the first 1 filing of the test split")
+    assert "None among these filings." in page  # the first one is from a company in train
+    assert "None in this split" not in page
+    assert _json(tmp_path / "r" / "eval-ft-first-1.json")["limit"] == 1
+
+    # A limit that leaves nothing out is a full run.
+    assert _eval(corpus_path, preds, tmp_path / "full", "ft", "--limit", "14") == 0
+    assert (
+        (tmp_path / "full" / "comparison.md")
+        .read_text()
+        .startswith("# Model comparison on the test split")
+    )
+    assert _json(tmp_path / "full" / "eval-ft.json")["limit"] is None
+
+
 # The ledger
 
 
@@ -290,8 +323,9 @@ def _row(table: str, start: str) -> str:
 def test_a_model_against_a_copy_of_itself_is_no_clear_difference(
     corpus_path: Path, preds: Path, tmp_path: Path
 ) -> None:
-    for suffix in (".parquet", ".thresholds.json"):
-        (preds / f"copy{suffix}").write_bytes((preds / f"ft{suffix}").read_bytes())
+    copy = schemas.read_predictions(preds / "ft.parquet").with_columns(model=pl.lit("copy"))
+    schemas.write_predictions(copy, preds / "copy.parquet")
+    (preds / "copy.thresholds.json").write_bytes((preds / "ft.thresholds.json").read_bytes())
     assert _eval(corpus_path, preds, tmp_path / "r", "ft,copy") == 0
     table = (tmp_path / "r" / "comparison.md").read_text()
     assert "0.000 (0.000 to 0.000)" in _row(table, "| copy minus ft |")
