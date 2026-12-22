@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from filing_nlp.interfaces import Completion, Message
 
 SUFFIX = ".jsonl.gz"
-DEFAULT_FOLDER = Path("recordings") / "events"  # the committed answers for the 8-K task
+DEFAULT_FOLDER = Path("recordings") / "events"  # where the 8-K task keeps its answers
 _GZIP_MAGIC = b"\x1f\x8b"
 
 

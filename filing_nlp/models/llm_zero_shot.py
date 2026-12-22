@@ -51,6 +51,8 @@ FAILURES_IN_A_ROW = 5
 # If most of the first answers cannot be read, the model or the reply limit is wrong, and
 # paying for the rest would only record a baseline that abstains.
 CHECK_AFTER = 20
+# Sent to tell a refused filing from a server that refuses everything. Its answer is not kept.
+TRIAL_TEXT = "The company reported its quarterly results."
 
 # A word, up to 8 letters of one, or a punctuation mark.
 _PIECE = re.compile(r"\w{1,8}|[^\w\s]")
@@ -176,61 +178,98 @@ def _unanswered(filings: list[_Filing], answered: int) -> str:
     return f"{len(filings) - answered} of {len(filings)} filings still have no answer"
 
 
-def _call(
-    filings: list[_Filing],
-    provider: LLMProvider,
-    writer: RecordingWriter,
-    models: set[str],
-    some_answered: bool,
-) -> int:
-    """Ask about each filing and save what comes back. Returns how many were refused."""
-    refused: list[_Filing] = []
-    failed = in_a_row = answered = unreadable = 0
-    last_problem = ""
-    for number, filing in enumerate(filings, 1):
+class _Run:
+    """One live run: ask about each filing and save what comes back as soon as it can.
+
+    A refused filing is saved as an abstention, but only once the server has then taken
+    another request: otherwise a wrong model name would be saved as thousands of
+    abstentions. Without this, refusals saved at the end of a run would be lost when it
+    stopped early, and pile up at the front of the next one.
+    """
+
+    def __init__(
+        self, prompt: Prompt, provider: LLMProvider, writer: RecordingWriter, models: set[str]
+    ) -> None:
+        self.prompt = prompt
+        self.provider = provider
+        self.writer = writer
+        self.models = models
+        self.waiting: list[_Filing] = []  # refused, not yet saved
+        self.refused = self.failed = self.answered = self.unreadable = 0
+        self.last_problem = ""
+
+    def _ask(self, messages: list[Message]) -> Completion:
         try:
-            completion = provider.complete(filing.messages, RESPONSE_FORMAT)
+            return self.provider.complete(messages, RESPONSE_FORMAT)
         except CallLimitReached as error:
             raise Stop(f"{error}; run again to continue") from None
         except ProviderError as error:
             if error.status in FATAL:
                 raise Stop(str(error)) from None
-            last_problem = str(error)
-            in_a_row += 1
-            if error.status in REFUSED:
-                refused.append(filing)
-            else:
-                failed += 1
-            if in_a_row == FAILURES_IN_A_ROW:
-                raise Stop(
-                    f"{in_a_row} requests failed in a row; the last: {last_problem}"
-                ) from None
-            continue
-        in_a_row = 0
-        some_answered = True
-        writer.add(filing.accession, filing.messages, RESPONSE_FORMAT, completion)
-        models.add(completion.model)
-        _one_model(models)
-        answered += 1
-        unreadable += parse_answer(completion.text) is None
-        if answered == CHECK_AFTER and unreadable > CHECK_AFTER // 2:
+            raise
+
+    def _accepted(self, completion: Completion) -> None:
+        """The server takes requests, so what it refused was about those filings."""
+        self.models.add(completion.model)
+        for filing in self.waiting:
+            empty = Completion("", 0, 0, completion.model)
+            self.writer.add(filing.accession, filing.messages, RESPONSE_FORMAT, empty)
+        self.refused += len(self.waiting)
+        self.waiting = []
+
+    def _try_server(self) -> None:
+        try:
+            completion = self._ask(self.prompt.messages(TRIAL_TEXT)[0])
+        except ProviderError as error:
             raise Stop(
-                f"{unreadable} of the first {answered} answers could not be read; "
+                f"the server refused {len(self.waiting)} filings and then a trial request: {error}"
+            ) from None
+        self._accepted(completion)
+        _one_model(self.models)
+
+    def _save(self, filing: _Filing, completion: Completion) -> None:
+        self.writer.add(filing.accession, filing.messages, RESPONSE_FORMAT, completion)
+        self._accepted(completion)
+        _one_model(self.models)
+        self.answered += 1
+        self.unreadable += parse_answer(completion.text) is None
+        if self.answered == CHECK_AFTER and self.unreadable > CHECK_AFTER // 2:
+            raise Stop(
+                f"{self.unreadable} of the first {self.answered} answers could not be read; "
                 "look at the recordings before paying for more"
             )
-        if number % 100 == 0:
-            print(f"{number} of {len(filings)} asked", file=sys.stderr)
 
-    # A refusal counts as an abstention only once the server has shown it takes others.
-    if refused and some_answered:
-        empty = Completion("", 0, 0, next(iter(models)))
-        for filing in refused:
-            writer.add(filing.accession, filing.messages, RESPONSE_FORMAT, empty)
-    elif refused:
-        failed += len(refused)
-    if failed:
-        raise Stop(f"{failed} requests failed; the last: {last_problem}. Run again to retry them")
-    return len(refused)
+    def ask_all(self, filings: list[_Filing]) -> None:
+        failed_in_a_row = 0
+        for number, filing in enumerate(filings, 1):
+            try:
+                completion = self._ask(filing.messages)
+            except ProviderError as error:
+                self.last_problem = str(error)
+                if error.status in REFUSED:
+                    self.waiting.append(filing)
+                    if len(self.waiting) == FAILURES_IN_A_ROW:
+                        self._try_server()
+                    continue
+                self.failed += 1
+                failed_in_a_row += 1
+                if failed_in_a_row == FAILURES_IN_A_ROW:
+                    raise Stop(
+                        f"{failed_in_a_row} requests failed in a row; the last: {error}"
+                    ) from None
+                continue
+            failed_in_a_row = 0
+            self._save(filing, completion)
+            if number % 100 == 0:
+                print(f"{number} of {len(filings)} asked", file=sys.stderr)
+
+        if self.waiting:
+            self._try_server()
+        if self.failed:
+            raise Stop(
+                f"{self.failed} requests failed; the last: {self.last_problem}. "
+                "Run again to retry them"
+            )
 
 
 def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) -> tuple[int, int]:
@@ -250,15 +289,15 @@ def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) 
         print(f"{len(todo)} filings need a call and the limit is {max_calls}", file=sys.stderr)
     provider = LiveProvider(LiveSettings.from_env(), max_calls=max_calls)
     try:
-        writer = RecordingWriter(folder, prompt.hash)
-        refused = _call(todo, provider, writer, models, some_answered=bool(paid))
+        live = _Run(prompt, provider, RecordingWriter(folder, prompt.hash), models)
+        live.ask_all(todo)
     except Stop as error:
         answered = _paid(Recordings.load(folder, prompt.hash))
         done = sum(filing.accession in answered for filing in filings)
         raise Stop(f"{error}\n{_unanswered(filings, done)}") from None
     finally:
         provider.close()
-    return provider.calls, refused
+    return provider.calls, live.refused
 
 
 def _predictions(
