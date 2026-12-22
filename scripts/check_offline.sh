@@ -21,7 +21,10 @@ step uv run mypy filing_nlp
 step uv run pytest -q
 step uv run filing-nlp build-corpus --offline --fixtures tests/fixtures/sec --out "$out"
 step uv run python scripts/check_cleaned_text.py "$out/corpus.parquet"
-step uv run filing-nlp eval --corpus "$out/corpus.parquet" --models tfidf --split test \
+# The committed replies are made up, so the LLM baseline's scores here are not results.
+step uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/llm/events \
+  --corpus "$out/corpus.parquet" --split test --out "$out/preds/llm.parquet"
+step uv run filing-nlp eval --corpus "$out/corpus.parquet" --models tfidf,llm --split test \
   --preds "$out/preds" --out "$out/reports"
 
 echo
