@@ -1,0 +1,24 @@
+{
+ "cik": "0000731766",
+ "name": "UNITEDHEALTH GROUP INC",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000731766-25-000154"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2025-06-04T11:31:28.000Z"
+   ],
+   "items": [
+    "5.02,5.07"
+   ],
+   "primaryDocument": [
+    "unh-20250602.htm"
+   ]
+  },
+  "files": []
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "cik": "0000056873",
+ "name": "KROGER CO",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001104659-23-027695"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2023-03-02T13:41:55.000Z"
+   ],
+   "items": [
+    "2.02,9.01"
+   ],
+   "primaryDocument": [
+    "tm238154d1_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

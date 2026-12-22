@@ -1,0 +1,24 @@
+{
+ "cik": "0001701605",
+ "name": "Baker Hughes Co",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000950103-19-013957"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2019-10-17T20:12:25.000Z"
+   ],
+   "items": [
+    "5.03,9.01"
+   ],
+   "primaryDocument": [
+    "dp114144_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

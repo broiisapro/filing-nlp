@@ -1,0 +1,21 @@
+{
+ "cik": "0000072971",
+ "name": "WELLS FARGO & COMPANY/MN",
+ "filings": {
+  "recent": {
+   "accessionNumber": [],
+   "form": [],
+   "acceptanceDateTime": [],
+   "items": [],
+   "primaryDocument": []
+  },
+  "files": [
+   {
+    "name": "CIK0000072971-submissions-002.json",
+    "filingCount": 2000,
+    "filingFrom": "2018-12-07",
+    "filingTo": "2020-06-15"
+   }
+  ]
+ }
+}
