@@ -18,6 +18,8 @@ uv run pytest -q
 
 The tests use files committed to the repository. They need no network, no key and no model download.
 
+`./scripts/check_offline.sh` runs those checks, then builds a corpus from the committed filings and scores the baselines on it. The committed replies for the LLM baseline are made up, so its scores there mean nothing.
+
 ## Settings
 
 The tests need none. Downloading from SEC needs `SEC_USER_AGENT`, your name and an email address. Live calls to the LLM baseline need the `LLM_*` settings.

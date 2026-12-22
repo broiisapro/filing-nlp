@@ -67,7 +67,9 @@ jobs:
             exit 1
           fi
           grep -E '^torch==.*\+cpu$' <<<"$installed"
-      - run: uv run --no-sync pytest -q
+      - name: Offline checks, from the tests to a scored baseline
+        run: ./scripts/check_offline.sh
+        timeout-minutes: 5
 
   required:
     if: always()
