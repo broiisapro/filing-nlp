@@ -1,0 +1,24 @@
+{
+ "cik": "0001283699",
+ "name": "T-Mobile US, Inc.",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001140361-23-012407"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2023-03-20T10:01:30.000Z"
+   ],
+   "items": [
+    "1.01,3.03,5.07,8.01,9.01"
+   ],
+   "primaryDocument": [
+    "brhc10049993_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

@@ -72,8 +72,11 @@ class Filing:
 
     @property
     def url(self) -> str:
-        folder = self.accession.replace("-", "")
-        return f"{ARCHIVES}/{self.cik}/{folder}/{quote(self.primary_document)}"
+        return document_url(self.cik, self.accession, self.primary_document)
+
+
+def document_url(cik: int, accession: str, document: str) -> str:
+    return f"{ARCHIVES}/{cik}/{accession.replace('-', '')}/{quote(document)}"
 
 
 class SecClient:

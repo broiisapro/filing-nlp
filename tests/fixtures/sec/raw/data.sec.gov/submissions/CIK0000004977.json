@@ -1,0 +1,24 @@
+{
+ "cik": "0000004977",
+ "name": "AFLAC INC",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000004977-20-000088"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2020-06-15T20:13:06.000Z"
+   ],
+   "items": [
+    "5.04,9.01"
+   ],
+   "primaryDocument": [
+    "afl8-kxjune2020.htm"
+   ]
+  },
+  "files": []
+ }
+}

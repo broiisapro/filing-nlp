@@ -1,0 +1,13 @@
+# Which filings a model may learn from. Dates are whole days in New York, where SEC is.
+# Changing anything here changes every score, so results before and after can't be compared.
+first_day: 2019-01-01
+last_day:
+  train: 2022-12-31
+  validation: 2023-12-31
+  test: 2025-12-31
+
+# Companies that no model sees in training. A company is chosen by a hash of its SEC number and
+# the seed, so adding or removing one company never moves another.
+heldout:
+  share: 0.2
+  seed: filing-nlp-1
