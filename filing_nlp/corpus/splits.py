@@ -8,7 +8,7 @@ on their own.
 import hashlib
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -59,6 +59,12 @@ def is_heldout(cik: int, rules: SplitRules) -> bool:
     return int.from_bytes(digest[:8]) / 2**64 < rules.heldout_share
 
 
+def first_moment(rules: SplitRules) -> datetime:
+    """When the first day begins. Everything that lists filings starts here, because lists that
+    end earlier are never downloaded."""
+    return datetime.combine(rules.first_day, time.min, NEW_YORK).astimezone(UTC)
+
+
 def split_for(accepted: datetime, rules: SplitRules) -> str | None:
     """The split for an acceptance time, or None if it's outside the dates."""
     day = accepted.astimezone(NEW_YORK).date()
@@ -67,17 +73,23 @@ def split_for(accepted: datetime, rules: SplitRules) -> str | None:
     return next((split for split, last in rules.last_day.items() if day <= last), None)
 
 
+def split_problem(accepted: datetime, cik: int, rules: SplitRules) -> str | None:
+    """Why a filing belongs in no split, or None if it has one."""
+    split = split_for(accepted, rules)
+    if split is None:
+        return "outside the dates"
+    if split == "train" and is_heldout(cik, rules):
+        return "held-out company before validation"
+    return None
+
+
 def assign_splits(df: pl.DataFrame, rules: SplitRules) -> tuple[pl.DataFrame, dict[str, int]]:
     """Add `split` and `heldout_company`, and count the filings that can't be used by reason."""
     splits = [split_for(accepted, rules) for accepted in df["acceptance_ts"]]
     heldout = [is_heldout(cik, rules) for cik in df["cik"]]
     reasons = [
-        "outside the dates"
-        if split is None
-        else "held-out company before validation"
-        if split == "train" and held
-        else None
-        for split, held in zip(splits, heldout, strict=True)
+        split_problem(accepted, cik, rules)
+        for accepted, cik in zip(df["acceptance_ts"], df["cik"], strict=True)
     ]
     kept = (
         df.with_columns(
