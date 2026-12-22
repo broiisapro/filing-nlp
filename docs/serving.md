@@ -7,7 +7,7 @@ This part puts a model behind a small HTTP API and measures how fast it answers.
 - `serve` answers `POST /classify` for pasted texts, or for filings named by accession number.
 - `bench` times the model on filings of real length.
 
-A web demo is planned and not built yet.
+A web page (Streamlit) does the same for one text or one filing at a time.
 
 ## How it works
 
@@ -60,6 +60,14 @@ uv run filing-nlp bench --model stub --corpus data/fx/corpus.parquet --out artif
 ```
 
 With a trained model, give its folder to `--model` in place of `stub`.
+
+### Web page
+
+```bash
+uv run streamlit run demo/app.py --server.address 127.0.0.1 --browser.gatherUsageStats false -- --data tests/fixtures/sec
+```
+
+It opens a page where you paste a text or give an accession number, and see the labels, every probability and the cleaned text. With `--data tests/fixtures/sec` the filings committed for tests, listed in `tests/fixtures/sec/accessions.txt`, work without a network. Leave `SEC_USER_AGENT` unset then, or a filing that is not there is downloaded into that folder. It uses the stub unless `--model` after the `--` names a model folder.
 
 ### Endpoints
 

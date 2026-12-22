@@ -43,7 +43,7 @@ The models never talk to the evaluation directly. Each writes a predictions file
 | `filing_nlp/eval` | Decision thresholds, metrics with confidence intervals, model comparison |
 | `filing_nlp/analysis` | The most confident mistakes and which labels get confused |
 | `filing_nlp/labeling` | A tool for labelling the guidance task by hand |
-| `filing_nlp/serve`, `demo` | An HTTP API (FastAPI), and a small web page (Streamlit) that is not built yet |
+| `filing_nlp/serve`, `demo` | An HTTP API (FastAPI) and a small web page (Streamlit) |
 | `filing_nlp/index`, `filing_nlp/retrieval` | Search over the filings, answering with quotes that are checked against the source |
 | `filing_nlp/bench.py`, `cost.py` | Latency and throughput, and cost per 1,000 documents |
 | `filing_nlp/cli.py` | The `filing-nlp` command: every command is declared here and loads its part only when used |
