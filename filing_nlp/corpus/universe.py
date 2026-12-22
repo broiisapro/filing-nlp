@@ -10,11 +10,17 @@ It holds today's largest companies. Companies that shrank, merged or closed sinc
 import argparse
 import csv
 import json
-from datetime import UTC, date, datetime, time
+from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-from filing_nlp.corpus.splits import NEW_YORK, SplitRules, load_split_rules, split_for
+from filing_nlp.corpus.splits import (
+    NEW_YORK,
+    SplitRules,
+    first_moment,
+    load_split_rules,
+    split_for,
+)
 from filing_nlp.schemas import SchemaError
 from filing_nlp.sec.client import Filing, SecClient, SecNotFound
 
@@ -42,7 +48,6 @@ def choose_companies(sec: Sec, rules: SplitRules, *, size: int, as_of: date) -> 
     Foreign companies report on Form 6-K and funds on other forms, so they are passed over. A
     company with several share classes is listed once, under its first ticker.
     """
-    since = datetime.combine(rules.first_day, time.min, NEW_YORK).astimezone(UTC)
     seen: set[int] = set()
     chosen: list[Company] = []
     for row in json.loads(sec.get(TICKERS_URL)).values():
@@ -51,7 +56,7 @@ def choose_companies(sec: Sec, rules: SplitRules, *, size: int, as_of: date) -> 
             continue
         seen.add(cik)
         try:
-            filings = sec.filings(cik, since=since)
+            filings = sec.filings(cik, since=first_moment(rules))
         except SecNotFound:
             continue
         if any(f.form == "8-K" and split_for(f.accepted, rules) for f in filings):
