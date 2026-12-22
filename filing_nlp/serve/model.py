@@ -20,10 +20,9 @@ def open_predictor(model: str, device: str | None) -> Predictor:
         raise ModelUnavailable(f"{model}: no such model folder (or use `{STUB}`)")
     try:
         loader = importlib.import_module("filing_nlp.models.predict").load_predictor
-    except (ModuleNotFoundError, AttributeError):
-        raise ModelUnavailable(f"{model}: loading saved models is not available yet") from None
-    try:
         predictor: Predictor = loader(Path(model), device or "cpu")
-    except (OSError, ValueError, RuntimeError) as error:
+    except ModuleNotFoundError as error:
+        raise ModelUnavailable(f"{model}: the library {error.name!r} is not installed") from error
+    except (ImportError, OSError, ValueError, RuntimeError) as error:
         raise ModelUnavailable(f"{model}: {error}") from error
     return predictor
