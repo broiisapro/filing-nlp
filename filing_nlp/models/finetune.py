@@ -110,6 +110,13 @@ def learning_rate_factor(step: int, total: int, warmup: int) -> float:
     return (total - step) / max(1, total - warmup)
 
 
+def evaluation_steps(steps_per_epoch: int, per_epoch: int, total: int) -> list[int]:
+    """The steps after which validation is checked: evenly spaced, and always the last one."""
+    checks = math.ceil(total / steps_per_epoch) * per_epoch
+    planned = {math.ceil(k * steps_per_epoch / per_epoch) for k in range(1, checks + 1)}
+    return sorted({step for step in planned if step < total} | {total})
+
+
 def make_optimizer(model: Any, config: TrainConfig) -> torch.optim.Optimizer:
     decay = [p for p in model.parameters() if p.ndim >= 2]
     no_decay = [p for p in model.parameters() if p.ndim < 2]
@@ -154,7 +161,7 @@ def train(
     steps_per_epoch = math.ceil(batches_per_epoch / config.accumulation_steps)
     total = min(config.epochs * steps_per_epoch, config.max_steps or sys.maxsize)
     warmup = max(1, int(config.warmup_fraction * total))
-    evaluate_every = max(1, steps_per_epoch // config.evaluations_per_epoch)
+    evaluate_at = evaluation_steps(steps_per_epoch, config.evaluations_per_epoch, total)
     optimizer = make_optimizer(model, config)
 
     def updates() -> Iterator[list[list[int]]]:
@@ -204,11 +211,11 @@ def train(
         training_seconds += time.perf_counter() - step_begun
 
         done = step + 1
-        if done % evaluate_every and done != total:
+        if done not in evaluate_at:
             continue
         probs = predict.probabilities(model, tokenizer, check_ids, device, 2 * config.batch_size)
         tuned, score = score_validation(probs, check_targets)
-        recent = losses[-evaluate_every:]
+        recent = losses[history[-1]["step"] if history else 0 :]
         entry = {
             "step": done,
             "train_loss": sum(recent) / len(recent),
