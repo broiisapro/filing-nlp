@@ -1,0 +1,119 @@
+# Architecture
+
+filing-nlp reads the text of an SEC 8-K filing and says what it is about: earnings, a change of officers, a material agreement, an acquisition, new debt and so on. A filing can be about several things at once, so this is multi-label classification.
+
+Three models answer the same question on the same test set:
+
+1. **TF-IDF** with one logistic regression per label.
+2. **The LLM baseline**: a large language model asked once per filing, with no training.
+3. **A small encoder fine-tuned on a laptop.**
+
+This page describes the design. The parts are added to the repository one at a time.
+
+## How data moves
+
+```mermaid
+flowchart LR
+    edgar[("SEC EDGAR")] --> sec["sec<br/>download and cache"]
+    sec --> corpus["corpus<br/>clean, label, split"]
+    corpus --> parquet[("corpus.parquet")]
+    parquet --> tfidf["TF-IDF baseline"]
+    parquet --> llm["LLM baseline"]
+    parquet --> ft["fine-tuned encoder"]
+    tfidf --> preds[("predictions files")]
+    llm --> preds
+    ft --> preds
+    preds --> evaluation["eval and analysis"]
+    parquet --> evaluation
+    ft --> folder[("model folder")]
+    folder --> serve["serve, demo, bench"]
+    parquet --> search["index and retrieval"]
+```
+
+The models never talk to the evaluation directly. Each writes a predictions file of one shape, and the same code scores all of them.
+
+## The parts
+
+| Part | What it does |
+|---|---|
+| `filing_nlp/sec` | Client for SEC EDGAR: rate limit, retries, a write-once cache with a manifest, and an offline mode for tests |
+| `filing_nlp/corpus` | HTML to plain text, leakage removal, labels from EDGAR's item list, splits, `corpus.parquet` |
+| `filing_nlp/models` | The TF-IDF baseline, the LLM baseline's classifier, fine-tuning, prediction, ONNX export, long documents |
+| `filing_nlp/llm` | One provider interface to the language model, with live, recorded and mock versions |
+| `filing_nlp/eval` | Decision thresholds, metrics with confidence intervals, model comparison |
+| `filing_nlp/analysis` | The most confident mistakes and which labels get confused |
+| `filing_nlp/labeling` | A tool for labelling the guidance task by hand |
+| `filing_nlp/serve`, `demo` | An HTTP API (FastAPI) and a small web page (Streamlit) |
+| `filing_nlp/index`, `filing_nlp/retrieval` | Search over the filings, answering with quotes that are checked against the source |
+| `filing_nlp/bench.py`, `cost.py` | Latency and throughput, and cost per 1,000 documents |
+| `filing_nlp/cli.py` | The `filing-nlp` command: every command is declared here and loads its part only when used |
+| `filing_nlp/schemas.py`, `interfaces.py` | The file shapes and interfaces the parts share |
+
+The shared file shapes are checked on every read and write, so a part that produces a wrong table fails there and not three steps later.
+
+## Labels
+
+Nobody labels filings by hand. When a company files an 8-K it states which items the filing reports, and EDGAR publishes that list. `configs/labels.yaml` keeps the eleven items used as labels and groups every other item as `other`.
+
+- Item 9.01 only says that exhibits are attached, so it is not a label.
+- Amendments (8-K/A) are dropped: they repeat an earlier filing.
+- A filing left with no label is dropped.
+
+The price of free labels is noise. Companies do not all choose items the same way.
+
+## Leakage rules
+
+The label is printed in the filing, as a heading such as "Item 2.02 Results of Operations and Financial Condition". A model that sees the heading only has to read it, and its score means nothing. So cleaning removes:
+
+- the cover page, up to the first item heading;
+- item headings, including ones split across HTML tags or written with unusual spaces;
+- every standard item title, with or without its number, for all 8-K items and not only the labels;
+- item numbers mentioned in running text;
+- the exhibit index, Item 9.01 and the signature block;
+- boilerplate paragraphs that name items.
+
+Nothing marks where text was removed, because a marker would be a clue too.
+
+Two checks guard this. The whole cleaned corpus is scanned for item codes and titles, and building it fails on any hit. A second TF-IDF model that sees only the first 200 characters of each filing is also trained: if it does nearly as well as the full one, something is still leaking.
+
+## Splits
+
+| Split | Filings accepted | Companies |
+|---|---|---|
+| train | 2019 to 2022 | about 80% of companies |
+| validation | 2023 | all |
+| test | 2024 to 2025 | all |
+
+Dates are in US Eastern time, as EDGAR works. About a fifth of the companies never appear in train. Whether a company is held out depends only on its identifier and a fixed seed, so adding a company moves no other. Every test score is reported twice: over all companies, and over the unseen ones alone.
+
+A text that appears in train is removed from validation and test, so that repeated boilerplate filings are not scored as new ones.
+
+The companies are chosen from today's largest, so companies that have since disappeared are missing.
+
+## Models
+
+**TF-IDF** uses words and word pairs, with class weights for rare labels. Its vocabulary is learned from train only.
+
+**The LLM baseline** gets one prompt per filing and must answer in JSON. An answer that cannot be read counts as predicting no label and stays in the results, because dropping it would flatter the score. Replies are recorded with a hash of the prompt, so the comparison can be run again without a key, and a recording made with another prompt is refused.
+
+**The fine-tuned encoder** is ModernBERT-base, with DeBERTa-v3-small as the fallback if it does not run well on Apple's GPU. It reads 512 tokens: the start of the filing and its end.
+
+## Scoring
+
+- Decision thresholds are chosen on validation only; the code refuses other rows.
+- Micro and macro F1, per-label precision and recall, subset accuracy and calibration error. The LLM baseline gives yes or no answers, so calibration does not apply to it.
+- 95% intervals come from resampling filings. One model is said to beat another only if the interval of the difference excludes zero.
+- Every scoring of the test split is logged, and reports say how many there have been.
+
+## Choices and reasons
+
+| Choice | Reason |
+|---|---|
+| Only SEC's documented endpoints, at most 5 requests a second, with a declared contact | SEC's fair-access rules |
+| Raw files written once and never changed | A run can stop and resume, and results can be traced to their source |
+| Split by time and by company | A model used in practice reads later filings, often from companies it has not seen |
+| Parquet files between the parts | Each part can be run and tested alone |
+| Small encoder | It has to train on a laptop and answer quickly on a CPU |
+| CPU build of torch on Linux | CI has no GPU, and the default build downloads gigabytes of unused libraries |
+| Weights loaded from safetensors only | Loading a pickle can run code |
+| Tests use fixtures, a tiny model and recorded replies | They run with no network and no key |
