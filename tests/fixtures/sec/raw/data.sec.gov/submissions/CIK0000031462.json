@@ -1,0 +1,24 @@
+{
+ "cik": "0000031462",
+ "name": "ECOLAB INC.",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001558370-21-016420"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2021-12-01T13:51:14.000Z"
+   ],
+   "items": [
+    "2.01,8.01,9.01"
+   ],
+   "primaryDocument": [
+    "ecl-20211201x8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

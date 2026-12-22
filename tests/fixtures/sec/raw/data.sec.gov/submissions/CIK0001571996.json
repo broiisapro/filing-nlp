@@ -1,0 +1,21 @@
+{
+ "cik": "0001571996",
+ "name": "Dell Technologies Inc.",
+ "filings": {
+  "recent": {
+   "accessionNumber": [],
+   "form": [],
+   "acceptanceDateTime": [],
+   "items": [],
+   "primaryDocument": []
+  },
+  "files": [
+   {
+    "name": "CIK0001571996-submissions-001.json",
+    "filingCount": 991,
+    "filingFrom": "2013-07-24",
+    "filingTo": "2024-03-15"
+   }
+  ]
+ }
+}

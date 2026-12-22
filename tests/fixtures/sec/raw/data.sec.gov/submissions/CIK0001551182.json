@@ -1,0 +1,24 @@
+{
+ "cik": "0001551182",
+ "name": "Eaton Corp plc",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001140361-23-001373"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2023-01-11T22:00:41.000Z"
+   ],
+   "items": [
+    "5.02"
+   ],
+   "primaryDocument": [
+    "brhc10046475_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}
