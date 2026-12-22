@@ -34,7 +34,7 @@ The reply must be JSON such as `{"labels": ["item_5_02"]}`. A code fence around 
 | `live` | Calls a chat-completions server and saves each answer as it arrives. Costs money |
 | `mock` | Answers `other` every time. No model is involved |
 
-Live requests use temperature 0, ask for JSON and cap the reply at 1,024 tokens. Network errors and HTTP 429, 500, 502, 503 and 504 are retried, four attempts in all. Every attempt counts towards `--max-calls`. A filing the server refuses (400, 413 or 422) is recorded as an abstention if the server has answered others. A run stops on HTTP 401 to 404, after five failures in a row, or if more than half of the first 20 answers cannot be read. It also stops if answers come from two model names. A live run skips filings that already have an answer.
+Live requests use temperature 0, ask for JSON and cap the reply at 1,024 tokens. Network errors and HTTP 429, 500, 502, 503 and 504 are retried, four attempts in all. Every attempt counts towards `--max-calls`. A filing the server refuses (400, 413 or 422) is saved as an abstention once the server has then taken another request; after five refusals with no answer between them, a short trial request checks that it still does. A run stops on HTTP 401 to 404, if that trial fails, after five other failures in a row, or if more than half of the first 20 answers cannot be read. It also stops if answers come from two model names. A live run skips filings that already have an answer.
 
 A recording folder holds `.jsonl.gz` files. Each answer has its token counts, model name, date and hashes of the prompt and of the request. The filing text is not stored. Replay refuses a folder with answers to another prompt, and an answer whose request text has changed. The newest answer for a filing wins. The made-up replies in `tests/fixtures/llm/events` carry no hashes. A run that uses them prints a warning, and its version starts with `llm-made-up-`.
 
@@ -115,8 +115,7 @@ Training writes to `<out>.partial` and renames it when finished. It will not rep
 
 - No real recorded answers are committed, so `recorded` mode needs `--recordings` or an earlier live run.
 - No price is filled in yet in `configs/pricing.yaml`, so `cost` cannot give one. Its figure would be an estimate from saved answers, without retries or failed calls.
-- If a live run stops early, refused filings are not recorded and are asked again. Five refusals in a row stop a run, so those filings can pile up and block later runs.
-- The TF-IDF model is not saved, and `eval` trains it again each time. `fit` can limit it to the first characters of each filing, as a check for leaked labels, but no command does that.
+- The TF-IDF model is not saved, and `eval` trains it again each time. `eval --models tfidf,tfidf-first-200` also trains it on only the first 200 characters of each filing, as a check for leaked labels.
 - The encoder never sees the middle of a long filing, and its loss has no class weights for rare labels.
 - The same validation filings pick the thresholds and the best weights, so the macro-F1 in `training.json` is likely optimistic.
 - A stopped training run cannot resume. CUDA GPUs are not supported.
