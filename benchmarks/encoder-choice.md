@@ -3,8 +3,8 @@
 **Choice: `answerdotai/ModernBERT-base`, trained with bfloat16 autocast on MPS.**
 
 The rule was set beforehand: ModernBERT unless it fails on this hardware, and only then
-`microsoft/deberta-v3-small`. It did not fail, and it was the better of the two on every line except
-CPU speed.
+`microsoft/deberta-v3-small`. It did not fail. It also learned faster and ran faster on
+MPS than DeBERTa, with the same memory; DeBERTa was faster on the CPU.
 
 ## Setup
 
