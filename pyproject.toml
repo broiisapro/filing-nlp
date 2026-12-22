@@ -87,12 +87,16 @@ warn_unused_ignores = true
 # Libraries that ship without type information.
 [[tool.mypy.overrides]]
 module = [
+    "accelerate.*",
     "datasets.*",
+    "joblib.*",
     "onnx.*",
     "onnxruntime.*",
     "onnxscript.*",
     "safetensors.*",
+    "scipy.*",
     "sklearn.*",
+    "tqdm.*",
 ]
 ignore_missing_imports = true
 
