@@ -152,3 +152,33 @@ def test_made_up_answers_are_marked_and_counted(tmp_path: Path) -> None:
     writer(tmp_path, made_up=True).add(FIRST, messages("one"), None, completion("yes"))
 
     assert Recordings.load(tmp_path, "p1").made_up == 1
+
+
+def hand_written(made_up: bool) -> str:
+    row = {
+        "prompt_hash": "",
+        "accession": FIRST,
+        "input_hash": "",
+        "answer": "yes",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "model": "made-up",
+        "date": "2026-12-22T09:30:15Z",
+        "made_up": made_up,
+    }
+    return json.dumps(row) + "\n"
+
+
+def test_a_made_up_answer_without_hashes_replays_under_any_prompt_and_text(tmp_path: Path) -> None:
+    (tmp_path / "hand.jsonl.gz").write_bytes(gzip.compress(hand_written(True).encode()))
+
+    replay = Recordings.load(tmp_path, "any prompt").provider(FIRST)
+
+    assert replay.complete(messages("any text")).text == "yes"
+
+
+def test_a_real_answer_without_hashes_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "hand.jsonl.gz").write_bytes(gzip.compress(hand_written(False).encode()))
+
+    with pytest.raises(StaleRecording):
+        Recordings.load(tmp_path, "any prompt")
