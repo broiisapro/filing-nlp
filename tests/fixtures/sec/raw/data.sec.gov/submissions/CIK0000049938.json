@@ -1,0 +1,24 @@
+{
+ "cik": "0000049938",
+ "name": "IMPERIAL OIL LTD",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000049938-25-000026"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2025-05-02T12:00:52.000Z"
+   ],
+   "items": [
+    "2.02,9.01"
+   ],
+   "primaryDocument": [
+    "imo-20250502.htm"
+   ]
+  },
+  "files": []
+ }
+}

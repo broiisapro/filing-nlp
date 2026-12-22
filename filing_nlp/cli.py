@@ -46,8 +46,8 @@ def _corpus(parser: argparse.ArgumentParser, default: str | None = CORPUS) -> No
     parser.add_argument("--corpus", default=default, help="corpus.parquet to read")
 
 
-def _split(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--split", choices=SPLITS, default="test")
+def _split(parser: argparse.ArgumentParser, choices: tuple[str, ...] = SPLITS) -> None:
+    parser.add_argument("--split", choices=choices, default="test")
 
 
 def _out(parser: argparse.ArgumentParser, default: str | None = None) -> None:
@@ -118,7 +118,7 @@ def _train(parser: argparse.ArgumentParser) -> None:
 def _predict(parser: argparse.ArgumentParser) -> None:
     _model(parser)
     _corpus(parser)
-    _split(parser)
+    _split(parser, choices=(*SPLITS, "all"))
     _out(parser)
     parser.add_argument(
         "--long-docs",

@@ -1,0 +1,21 @@
+{
+ "cik": "0000019617",
+ "name": "JPMORGAN CHASE & CO",
+ "filings": {
+  "recent": {
+   "accessionNumber": [],
+   "form": [],
+   "acceptanceDateTime": [],
+   "items": [],
+   "primaryDocument": []
+  },
+  "files": [
+   {
+    "name": "CIK0000019617-submissions-052.json",
+    "filingCount": 2053,
+    "filingFrom": "2018-12-04",
+    "filingTo": "2019-03-28"
+   }
+  ]
+ }
+}

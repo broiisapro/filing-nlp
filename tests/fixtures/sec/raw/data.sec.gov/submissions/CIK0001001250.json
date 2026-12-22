@@ -1,0 +1,21 @@
+{
+ "cik": "0001001250",
+ "name": "ESTEE LAUDER COMPANIES INC",
+ "filings": {
+  "recent": {
+   "accessionNumber": [],
+   "form": [],
+   "acceptanceDateTime": [],
+   "items": [],
+   "primaryDocument": []
+  },
+  "files": [
+   {
+    "name": "CIK0001001250-submissions-001.json",
+    "filingCount": 2003,
+    "filingFrom": "2008-02-13",
+    "filingTo": "2020-11-03"
+   }
+  ]
+ }
+}

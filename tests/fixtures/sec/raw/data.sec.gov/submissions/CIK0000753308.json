@@ -1,0 +1,24 @@
+{
+ "cik": "0000753308",
+ "name": "NEXTERA ENERGY INC",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0000753308-24-000004"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2024-01-31T20:08:54.000Z"
+   ],
+   "items": [
+    "8.01,9.01"
+   ],
+   "primaryDocument": [
+    "nee-20240131.htm"
+   ]
+  },
+  "files": []
+ }
+}
