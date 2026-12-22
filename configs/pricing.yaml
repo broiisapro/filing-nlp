@@ -1,0 +1,9 @@
+# The price of the LLM baseline, in US dollars per million tokens. Fill all of it in from
+# the provider's pricing page, or leave it empty: a price without a source and a date is
+# refused. `filing-nlp cost` then says "price not set".
+llm_baseline:
+  model: # the name the provider reports in its replies
+  input_usd_per_million:
+  output_usd_per_million:
+  source: # address of the pricing page
+  checked_on: # YYYY-MM-DD
