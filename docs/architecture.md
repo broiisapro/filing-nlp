@@ -76,7 +76,7 @@ The label is printed in the filing, as a heading such as "Item 2.02 Results of O
 
 Nothing marks where text was removed, because a marker would be a clue too.
 
-The whole cleaned corpus is scanned for item codes and titles, and building it fails on any hit. A second check is not part of any command yet: the TF-IDF model can be trained on only the first 200 characters of each filing, and if that did nearly as well as on the full text, something would still be leaking.
+The whole cleaned corpus is scanned for item codes and titles, and building it fails on any hit. A second check is run by hand: `eval --models tfidf,tfidf-first-200` also scores the TF-IDF model on only the first 200 characters of each filing, and if that does nearly as well as on the full text, something is still leaking.
 
 ## Splits
 

@@ -14,7 +14,7 @@ The code is in `filing_nlp/eval` and `filing_nlp/analysis`. Neither command call
 
 ### The predictions file
 
-A model is named after its file: `preds/<name>.parquet`. The shape is defined in `filing_nlp/schemas.py` and checked on every read and write.
+A model is named after its file, `preds/<name>.parquet`, and its `model` column must say the same. The shape is defined in `filing_nlp/schemas.py` and checked on every read and write.
 
 | Column | Content |
 |---|---|
@@ -46,7 +46,7 @@ Macro F1, micro F1 and all-labels-right get 95% intervals from 1,000 redraws of 
 
 ### TF-IDF inside `eval`
 
-A model named `tfidf` is never read from disk. It is trained on the train filings, its thresholds are tuned on validation, and `preds/tfidf.parquet` and its thresholds file are overwritten. `errors` does the same. It uses words and word pairs, with one logistic regression per label. Its version is a hash of its settings, the scikit-learn version and the train and validation filings.
+A name such as `tfidf-first-200` is the same baseline reading only the first 200 characters of each text. If it does nearly as well as `tfidf`, something in the text is giving the labels away. Neither is read from disk. It is trained on the train filings, its thresholds are tuned on validation, and `preds/tfidf.parquet` and its thresholds file are overwritten. `errors` does the same. It uses words and word pairs, with one logistic regression per label. Its version is a hash of its settings, the scikit-learn version and the train and validation filings.
 
 ### The ledger and practice runs
 
@@ -54,7 +54,7 @@ A real run on the test split appends one line per model to `reports/test-evaluat
 
 A run is a practice run when every filing in the split is one of those listed in `tests/fixtures/sec/accessions.txt`. Practice runs are not recorded. Their file names contain `-practice`, which git ignores under `reports/`.
 
-`errors` on real test filings refuses a model unless the ledger already has its name, version and corpus hash.
+`errors` on real test filings refuses a model unless the ledger has a run of its name, version and corpus hash on every filing of the split. A run cut short with `--limit` does not count.
 
 ### Error analysis
 
@@ -77,7 +77,7 @@ These commands run from the root of a fresh clone. They need [uv](https://docs.a
 ```bash
 uv run filing-nlp build-corpus --offline --fixtures tests/fixtures/sec --out data/fx
 uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/llm/events --corpus data/fx/corpus.parquet --out preds/llm.parquet
-uv run filing-nlp eval --models tfidf,llm,ft --corpus data/fx/corpus.parquet
+uv run filing-nlp eval --models tfidf,tfidf-first-200,llm,ft --corpus data/fx/corpus.parquet
 uv run filing-nlp errors --models tfidf,llm --corpus data/fx/corpus.parquet --limit 10
 ```
 
@@ -135,9 +135,6 @@ All are in `filing_nlp`. The commands start at `run(args)` in `eval/report.py` a
 - Redraws treat filings as independent, although one company can have several. Nothing corrects for comparing many pairs of models.
 - A redraw that lacks a rare label, and predicts it nowhere, scores it 0. This can pull a macro F1 interval low.
 - Nothing ties a predictions file to the corpus text. Only accessions and splits are matched, so a file made from an older text of the same filings is accepted.
-- The `model` column is not compared with the file name.
 - `eval` cannot tell how a thresholds file was made.
 - The ledger is a record, not a lock. It is a plain local file. It does not hash predictions or thresholds, so a change that keeps the version looks like the same model.
-- `errors` checks that a model has a recorded scoring, not how many filings that scoring covered.
-- With `--limit`, the comparison title does not say so. It can read "None in this split" when only the first N filings have no unseen company.
 - Made-up LLM baseline replies show only in the version name, which starts with `llm-made-up`.

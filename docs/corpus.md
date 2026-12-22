@@ -113,7 +113,7 @@ With `--offline`, `fetch` ignores `--universe` and `--out`. Both commands also a
 
 - **The scan only finds what it has patterns for.** It can pass while clues remain. A reworded heading can survive: `Item 5.02 CHANGES IN MANAGEMENT.` cleans to `CHANGES IN MANAGEMENT.`, and the scan accepts it.
 - **Body text still hints at labels.** Phrases such as "furnished", "Regulation FD" or "financial condition and results of operations" are not all removed.
-- **No command runs a second leakage test.** `tfidf.fit` can train on only the first characters of each text (`first_chars`), but the scan is the only automatic check in the build.
+- **The build runs one leakage check, the scan.** A second one, the baseline on the first 200 characters (`eval --models tfidf,tfidf-first-200`, see [evaluation](evaluation.md)), is run by hand.
 - **Labels are what the company chose.** They are not reviewed by hand.
 - **Held-out companies are not fully unseen.** They are absent from train but present in validation, where decision thresholds are chosen.
 - **Only the main document is read.** Exhibits, such as attached press releases, are not downloaded.
