@@ -98,7 +98,7 @@ Downloading a filing that is not saved needs `SEC_USER_AGENT`. The [README](../R
 
 - There is no authentication and no rate limit. The server listens on this machine only, unless `--host` says otherwise. Do not expose it to the internet as it is.
 - The model takes one request at a time.
-- A filing is found only if it is saved already or belongs to a company in the universe.
+- A filing is found only if it is saved already, or belongs to a company in the universe or to the one named by the first ten digits of its number.
 - A request that would wait more than 10 seconds for SEC fails with 503.
 - While a download is writing to the same data folder, asking by accession number can fail.
 - The benchmark times the model call only, not cleaning or HTTP.
