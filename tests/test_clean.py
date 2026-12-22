@@ -1,6 +1,7 @@
 """Cleaning keeps what a filing says and drops its frame."""
 
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -142,6 +143,30 @@ def test_text_before_a_heading_stays_when_there_is_no_cover_page() -> None:
     )
 
 
+def test_pasted_text_that_mentions_the_form_is_not_a_cover_page() -> None:
+    text = "Sales rose.\nSee our Current Report on Form 8-K\nfiled in May."
+    assert clean_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-" * 300_000,
+        "Total " + "." * 300_000 + " 5",
+        " " * 300_000 + "x",
+        "It rose. " * 30_000 + "See Item 2.02.",
+        "( Item 2.02 " * 20_000,
+        "of " * 100_000 + "Item 2.02",
+        "“" * 100_000 + "Item 2.02",
+    ],
+    ids=["dashes", "dots", "spaces", "sentences", "brackets", "small words", "quotes"],
+)
+def test_long_odd_text_is_cleaned_quickly(text: str) -> None:
+    start = time.perf_counter()
+    clean_text(text)
+    assert time.perf_counter() - start < 5
+
+
 COVER = "FORM 8-K\n(Commission File Number) 1-2\nAcme Inc.\n"
 
 
@@ -163,6 +188,11 @@ def test_a_table_of_contents_does_not_hide_the_filing() -> None:
         "Item 9.01 Financial Statements and Exhibits\n99.1 Release\n" + signed
     )
     assert text == "A plant opened."
+
+
+def test_a_signature_heading_with_brackets_is_not_kept() -> None:
+    signed = "Signature(s)\nPursuant to the requirements of the Securities Exchange Act of 1934"
+    assert clean_text(f"{COVER}Item 8.01\nA plant opened.\n{signed}") == "A plant opened."
 
 
 def test_items_after_the_exhibit_list_are_kept() -> None:
@@ -187,6 +217,19 @@ def test_items_after_the_exhibit_list_are_kept() -> None:
         (
             "Please see Item 1.01 above, which information is incorporated by reference into this Item 2.03.",
             "",
+        ),
+        (
+            "Item 8.01 of this Current Report on Form 8-K is incorporated by reference into this Item 1.01.",
+            "",
+        ),
+        ("Exhibit 99.1 is hereby incorporated by reference into this Item 8.01.", ""),
+        (
+            "In accordance with General Instruction B.2 of Form 8-K, the information furnished pursuant to this Item 2.02 shall not be deemed “filed”.",
+            "",
+        ),
+        (
+            "The release is being furnished, not filed, pursuant to Items 2.02 and 7.01 of Form 8-K.",
+            "The release is being furnished, not filed.",
         ),
         ("See “Item 9.01 – Financial Statements and Exhibits.”", ""),
         # The same boilerplate without an item is no cue and stays.

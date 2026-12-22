@@ -62,6 +62,8 @@ _CODE = re.compile(r"items?(?:nos?\.?|numbers?)?[^a-z0-9]{0,4}[1-9]\.0[1-9](?!\d
 # The rest of a heading like "Items 2.02 and 7.01" that was only partly removed.
 _LEFT_OVER = re.compile(r"^\W*(?:and|or|&)\s*[1-9]\.0[1-9](?!\d)", re.IGNORECASE | re.MULTILINE)
 _NUMBERED_LINE = re.compile(r"^\W*[1-9]\.0[1-9](?!\d)(.*)$", re.MULTILINE)
+# Items 5.02 and 9.01 number their paragraphs with these.
+_LETTER = re.compile(r"^\W*\([a-f]\)", re.MULTILINE)
 _INVISIBLE = re.compile(r"[\s\u200b-\u200f\u2060\ufeff\u00ad]+")
 
 
@@ -94,6 +96,7 @@ def find_traces(text: str) -> list[str]:
     found = [match.group() for match in _CODE.finditer(solid)]
 
     found += [match.group().strip() for match in _LEFT_OVER.finditer(text)]
+    found += [match.group().strip() for match in _LETTER.finditer(text)]
     starts = tuple(_letters(title)[:10] for title in OFFICIAL_TITLES.values())
     for match in _NUMBERED_LINE.finditer(text):
         if _letters(match[1]).startswith(starts):

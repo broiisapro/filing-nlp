@@ -47,6 +47,8 @@ TRACES = {
     "second number on its own line": "and 7.01",
     "number and title": "7.01 Regulation FD",
     "with a letter": "Item 5.02(b)",
+    "letter of a paragraph of an item": "(b) On May 1, Mr. Lee resigned.",
+    "letters": "(d), (e)",
     "with number": "Item No. 5.02",
     "sentence": "This information is furnished under Item 2.02 of Form 8-K.",
     "title alone": "Regulation FD Disclosure",
@@ -101,6 +103,9 @@ def test_the_cleaner_removes_a_trace_from_a_filing(trace: str) -> None:
         "<p>Item 5.02</p><p>Departure of Directors or Principal Officers; Election of Directors; Appointment of Principal Officers</p>",
         "<p>Item 2.03 Creation of a Direct Financial Obligation or an Obligation under an Off-Balance Sheet Arrangement</p>",
         "<p>Item 7.01</p><p>Other Events.</p>",
+        "<p>Item 2.02. Results of Operations and Financial Condition (Acme, Inc.) and</p><p>Item 7.01. Regulation FD Disclosure (Acme, Inc. and Acme, L.P.).</p>",
+        "<p>Item 2.02Results of Operations and Financial Condition and Exhibits</p>",
+        "<p>Item 5.02(b)</p><p>(b)</p>",
     ],
 )
 def test_headings_leave_nothing_behind(heading: str) -> None:

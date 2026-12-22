@@ -259,7 +259,8 @@ def _like_a_title(text: str) -> bool:
 # --- parts of a filing ----------------------------------------------------------------------
 
 _COVER = re.compile(
-    r"17 CFR|commission file|employer identification|check mark whether|FORM\s+8\s*-\s*K\s*$",
+    r"17 CFR|commission file|employer identification|indicate by check\s?mark"
+    r"|^\W*FORM\s+8\s*-\s*K(?:\s*/\s*A)?\W*$|^\W*emerging growth company\W*$",
     re.IGNORECASE,
 )
 _NOTE = re.compile(r"(?:introductory|explanatory)\s+note\b", re.IGNORECASE)
@@ -270,8 +271,10 @@ _EXHIBITS = re.compile(
 _SIGNED = re.compile(
     r"pursuant to the requirements? of the securities (?:and )?exchange act", re.IGNORECASE
 )
-_SIGNATURE = re.compile(r"s\s?i\s?g\s?n\s?a\s?t\s?u\s?r\s?e(?:\s?s)?\W*", re.IGNORECASE)
+_SIGNATURE = re.compile(r"s\s?i\s?g\s?n\s?a\s?t\s?u\s?r\s?e(?:\s?s|\(s\))?\W*", re.IGNORECASE)
 _HAND = re.compile(r"/\s*s\s*/", re.IGNORECASE)
+# Items 5.02 and 9.01 number their paragraphs like this.
+_LETTERS = re.compile(r"^\W*\([a-f]\)(?:\W*(?:(?:and|or)\W*)?\([a-f]\))*[\s.,:–—-]*")
 _PAGE_NUMBER = re.compile(r"\W*\d{1,3}\W*")
 
 
@@ -392,6 +395,9 @@ def _drop_headings(lines: list[str]) -> list[str]:
 _SECTION_LINES = frozenset(_squeeze(title)[0] for title in _SECTION_TITLES)
 
 
+_AFTER_TITLE = re.compile(r"(?:and|&)(?:\s+|$)|\([^()]{1,80}\)|exhibits?\W*$", re.IGNORECASE)
+
+
 def _after_title(line: str) -> str:
     """What is left of a line once the title at its start is gone."""
     changed = False
@@ -399,7 +405,7 @@ def _after_title(line: str) -> str:
         line = line.lstrip(" .,:;–—-|") if changed or not line[:1].isalnum() else line
         end = _title_at_start(line)
         if not end and changed:
-            joined = re.match(r"(?:and|&)\s+|\(furnished[^)]*\)", line, re.IGNORECASE)
+            joined = _AFTER_TITLE.match(line)
             end = joined.end() if joined else 0
         if not end:
             break
@@ -418,13 +424,15 @@ _PHRASE = re.compile(
     r"(?:\b(?:this|the|such|both|each\s+of)\s+)?"
     rf"(?:\b(?:{_REPORT}),?\s+)?{MENTION}"
     r"(?:\s*,?\s*\b(?:above|below|hereof|herein|hereto)\b)?"
-    rf"(?:\s+(?:of|on|to|in)\s+(?:this|the|its|our|such)\s+(?:{_REPORT}))?",
+    rf"(?:\s+(?:of|on|to|in)\s+(?:(?:this|the|its|our|such)\s+)?(?:{_REPORT}))?",
     re.IGNORECASE,
 )
 _ABOUT_THE_REPORT = re.compile(
-    r"\W*(?:(?:the|this|such|all|any)\s+)?(?:(?:foregoing|above|following)\s+)?"
+    r"\W*(?:(?:in\s+accordance\s+with|pursuant\s+to)\s+general\s+instruction[^,]*,\s*)?"
+    r"(?:(?:the|this|such|all|any)\s+)?(?:(?:foregoing|above|following)\s+)?"
     r"(?:information|disclosures?|descriptions?|contents?|text|matters)\b"
-    r"|\W*(?:please\s+)?(?:see|refer\s+to)\b",
+    r"|\W*(?:please\s+)?(?:see|refer\s+to)\b"
+    rf"|\W*exhibits?\s+\d|\W*{MENTION}",
     re.IGNORECASE,
 )
 _REFERENCE = re.compile(
@@ -439,7 +447,7 @@ _ABBREVIATION = re.compile(
 def _sentences(line: str) -> list[str]:
     parts, last = [], 0
     for match in _SENTENCE_END.finditer(line):
-        if not _ABBREVIATION.search(line[: match.end()].rstrip()):
+        if not _ABBREVIATION.search(line[max(0, match.end() - 12) : match.end()].rstrip()):
             parts.append(line[last : match.end()])
             last = match.end()
     return [*parts, line[last:]]
@@ -465,13 +473,12 @@ def _mend(text: str) -> str:
     text = re.sub(rf"[(\[“\"]{loose}{_GAP}{loose}[)\]”\"]", _GAP, text)
     text = re.sub(rf"(?m)^{loose}{_GAP}{loose}", "", text)
     text = re.sub(
-        rf"([.,;:]) *{_GAP}[ {_GAP}]*([.,;:]?)",
+        rf"([.,;:]) ?{_GAP}[ {_GAP}]*([.,;:]?)",
         lambda m: ". " if m[2] == "." else m[1] + " ",
         text,
     )
-    text = re.sub(rf"[ {_GAP}]*{_GAP}[ {_GAP}]*(?=[.,;:)\]”])", "", text)
-    text = re.sub(rf"[ {_GAP}]*{_GAP}[ {_GAP}]*", " ", text)
-    return text
+    text = re.sub(rf" ?{_GAP}[ {_GAP}]*(?=[.,;:)\]”])", "", text)
+    return re.sub(rf" ?{_GAP}[ {_GAP}]*", " ", text)
 
 
 def clean_text(text: str) -> str:
@@ -483,7 +490,7 @@ def clean_text(text: str) -> str:
         if part
     ]
     lines = _drop_headings(_drop_end(_drop_cover(lines)))
-    lines = [line for line in lines if not _PAGE_NUMBER.fullmatch(line)]
+    lines = [_LETTERS.sub("", line) for line in lines if not _PAGE_NUMBER.fullmatch(line)]
     whole = _drop_titles("\n".join(lines))
     whole = "\n".join(_drop_mentions(line) for line in whole.split("\n"))
     # A mention can run over the end of a line, so what is left is searched as a whole as well.
