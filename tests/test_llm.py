@@ -249,7 +249,7 @@ def test_a_server_that_refuses_everything_records_nothing(
 
     assert predict(tmp_path, many, "live", "--max-calls", "100") == 1
 
-    assert len(server.seen) == zero_shot.FAILURES_IN_A_ROW
+    assert len(server.seen) == zero_shot.FAILURES_IN_A_ROW + 1  # and the trial request
     assert read_folder(tmp_path / "recordings")[0] == []
     assert "no such model" in capsys.readouterr().err
 
@@ -428,3 +428,53 @@ def test_a_few_unreadable_answers_do_not_stop_a_run(tmp_path: Path, server: Fake
     assert predict(tmp_path, many, "live", "--max-calls", "100") == 0
 
     assert len(server.seen) == 30
+
+
+def many_filings(tmp_path: Path, count: int) -> Path:
+    return corpus_of(tmp_path / "many.parquet", [f"0000001001-24-{n:06d}" for n in range(count)])
+
+
+def refusals(count: int) -> list[Reply]:
+    return [Reply(400, "content not allowed")] * count
+
+
+def test_a_refusal_is_saved_even_if_the_run_stops_later(
+    tmp_path: Path, corpus: Path, server: FakeServer
+) -> None:
+    server.replies = [*refusals(1), says("other")]
+
+    assert predict(tmp_path, corpus, "live", "--max-calls", "2") == 1
+
+    saved, _ = read_folder(tmp_path / "recordings")
+    assert {record.accession: record.answer != "" for record in saved} == {
+        ACCESSIONS[0]: False,
+        ACCESSIONS[1]: True,
+    }
+
+
+def test_many_refused_filings_in_a_row_do_not_stop_the_run_for_good(
+    tmp_path: Path, server: FakeServer
+) -> None:
+    """A trial request shows the server still takes others, so the refusals are the filings'."""
+    refused = zero_shot.FAILURES_IN_A_ROW + 2
+    trial = says("other")
+    server.replies = [*refusals(zero_shot.FAILURES_IN_A_ROW), trial, *refusals(2)]
+
+    assert predict(tmp_path, many_filings(tmp_path, 10), "live", "--max-calls", "20") == 0
+
+    assert len(server.seen) == 11  # ten filings and the trial
+    assert predictions(tmp_path)["abstained"].sum() == refused
+    assert len(read_folder(tmp_path / "recordings")[0]) == 10
+    sent = server.seen[zero_shot.FAILURES_IN_A_ROW].body["messages"][1]["content"]
+    assert zero_shot.TRIAL_TEXT in sent
+
+
+def test_a_refusal_at_the_very_end_is_checked_and_saved(
+    tmp_path: Path, corpus: Path, server: FakeServer
+) -> None:
+    server.replies = [says("other"), says("other"), *refusals(1), says("other")]
+
+    assert predict(tmp_path, corpus, "live", "--max-calls", "10") == 0
+
+    assert len(server.seen) == 4
+    assert predictions(tmp_path)["abstained"].to_list() == [False, False, True]
