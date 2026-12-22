@@ -104,7 +104,7 @@ def error_report(
     # For each missed label, the labels added to the same filing.
     instead = missed.T.astype(np.int64) @ added.astype(np.int64)
     nothing = missed[~added.any(axis=1)].sum(axis=0)
-    pairs = [
+    pairs: list[dict[str, Any]] = [
         {"actual": keys[i], "predicted": keys[j], "filings": int(instead[i, j])}
         for i, j in zip(*np.nonzero(instead), strict=True)
     ]
@@ -120,7 +120,7 @@ def error_report(
         "filings_with_a_mistake": int(wrong.any(axis=1).sum()),
         "mistakes_in_all": int(wrong.sum()),
         "mistakes": _mistakes(candidate, wrong, corpus, limit),
-        "confused": sorted(pairs, key=lambda pair: -int(str(pair["filings"]))),
+        "confused": sorted(pairs, key=lambda pair: -pair["filings"]),
         "labels": {
             key: {
                 "filings": int(rows.truth[:, i].sum()),
