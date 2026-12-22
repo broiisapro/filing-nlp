@@ -1,0 +1,24 @@
+{
+ "cik": "0000010795",
+ "name": "BECTON DICKINSON & CO",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001140361-25-035307"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2025-09-18T00:46:05.000Z"
+   ],
+   "items": [
+    "1.01,2.03,9.01"
+   ],
+   "primaryDocument": [
+    "ef20055689_8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

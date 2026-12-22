@@ -1,0 +1,24 @@
+{
+ "cik": "0001390777",
+ "name": "Bank of New York Mellon Corp",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001193125-25-054816"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2025-03-14T20:18:55.000Z"
+   ],
+   "items": [
+    "3.03,5.03,8.01,9.01"
+   ],
+   "primaryDocument": [
+    "d860516d8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

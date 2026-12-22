@@ -1,0 +1,24 @@
+{
+ "cik": "0000315293",
+ "name": "Aon plc",
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0001193125-23-299956"
+   ],
+   "form": [
+    "8-K"
+   ],
+   "acceptanceDateTime": [
+    "2023-12-20T21:31:07.000Z"
+   ],
+   "items": [
+    "1.01,7.01,9.01"
+   ],
+   "primaryDocument": [
+    "d677052d8k.htm"
+   ]
+  },
+  "files": []
+ }
+}
