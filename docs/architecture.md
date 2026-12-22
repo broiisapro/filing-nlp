@@ -86,7 +86,7 @@ Two checks guard this. The whole cleaned corpus is scanned for item codes and ti
 
 Dates are in US Eastern time, as EDGAR works. About a fifth of the companies never appear in train. Whether a company is held out depends only on its identifier and a fixed seed, so adding a company moves no other. Every test score is reported twice: over all companies, and over the unseen ones alone.
 
-A text that appears in train is removed from validation and test, so that repeated boilerplate filings are not scored as new ones.
+Companies reuse the same sentences and change only dates and amounts, so a repeated text is kept only in the earliest split that has it. It is removed from validation and test if train has it, and from test if validation has it. Copies are compared by their letters alone: texts that differ only in numbers, capitals, spacing or punctuation count as copies.
 
 The companies are chosen from today's largest, so companies that have since disappeared are missing.
 
@@ -96,7 +96,7 @@ The companies are chosen from today's largest, so companies that have since disa
 
 **The LLM baseline** gets one prompt per filing and must answer in JSON. An answer that cannot be read counts as predicting no label and stays in the results, because dropping it would flatter the score. Replies are recorded with a hash of the prompt, so the comparison can be run again without a key, and a recording made with another prompt is refused.
 
-**The fine-tuned encoder** is ModernBERT-base, with DeBERTa-v3-small as the fallback if it does not run well on Apple's GPU. It reads 512 tokens: the start of the filing and its end.
+**The fine-tuned encoder** is ModernBERT-base. It reads 512 tokens: the start of the filing and its end. The choice against DeBERTa-v3-small is settled, on [measurements on Apple's GPU](../benchmarks/encoder-choice.md). Using DeBERTa instead would also need `sentencepiece` added to the dependencies.
 
 ## Scoring
 
