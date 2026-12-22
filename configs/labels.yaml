@@ -1,0 +1,53 @@
+# The label set. A filing's labels are the items EDGAR lists for it.
+# Item 9.01 (exhibits) is left out, and every item not listed here becomes "other".
+# Keep the entries in key order: predictions columns follow this order.
+# Titles are the headings printed in Form 8-K.
+labels:
+  - key: item_1_01
+    code: "1.01"
+    title: Entry into a Material Definitive Agreement
+    short_name: Material agreement
+  - key: item_1_02
+    code: "1.02"
+    title: Termination of a Material Definitive Agreement
+    short_name: Agreement terminated
+  - key: item_2_01
+    code: "2.01"
+    title: Completion of Acquisition or Disposition of Assets
+    short_name: Acquisition or disposal
+  - key: item_2_02
+    code: "2.02"
+    title: Results of Operations and Financial Condition
+    short_name: Earnings results
+  - key: item_2_03
+    code: "2.03"
+    title: Creation of a Direct Financial Obligation or an Obligation under an Off-Balance Sheet Arrangement of a Registrant
+    short_name: New debt or obligation
+  - key: item_3_02
+    code: "3.02"
+    title: Unregistered Sales of Equity Securities
+    short_name: Unregistered share sale
+  - key: item_5_02
+    code: "5.02"
+    title: Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers; Compensatory Arrangements of Certain Officers
+    short_name: Director or officer change
+  - key: item_5_03
+    code: "5.03"
+    title: Amendments to Articles of Incorporation or Bylaws; Change in Fiscal Year
+    short_name: Charter or bylaw change
+  - key: item_5_07
+    code: "5.07"
+    title: Submission of Matters to a Vote of Security Holders
+    short_name: Shareholder vote
+  - key: item_7_01
+    code: "7.01"
+    title: Regulation FD Disclosure
+    short_name: Regulation FD disclosure
+  - key: item_8_01
+    code: "8.01"
+    title: Other Events
+    short_name: Other events
+  - key: other
+    code: null
+    title: Any other item
+    short_name: Other item
