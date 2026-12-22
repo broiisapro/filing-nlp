@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from safetensors import SafetensorError
 
 from filing_nlp import cli
 from filing_nlp.models import predict
@@ -44,6 +45,16 @@ def test_an_import_that_fails_for_another_reason_says_why(
     monkeypatch.setattr(predict, "load_predictor", failing_loader(error))
 
     with pytest.raises(ModelUnavailable, match="requires the protobuf library"):
+        open_predictor(str(tmp_path), "cpu")
+
+
+def test_damaged_weights_are_an_error_not_a_crash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = SafetensorError("Error while deserializing header: header too large")
+    monkeypatch.setattr(predict, "load_predictor", failing_loader(error))
+
+    with pytest.raises(ModelUnavailable, match=r"safetensors.*header too large"):
         open_predictor(str(tmp_path), "cpu")
 
 
