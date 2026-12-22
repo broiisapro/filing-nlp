@@ -86,9 +86,11 @@ def runs(model: str) -> tuple[int, int]:
     return len(versions), len(set(versions))
 
 
-def was_scored(model: str, version: str, corpus_sha256: str) -> bool:
+def was_scored(model: str, version: str, corpus_sha256: str, filings: int) -> bool:
+    """Whether a run on this many test filings is on record. A run on fewer doesn't count."""
     wanted = (model, version, corpus_sha256)
     return any(
         (entry["model"], entry["model_version"], entry["corpus_sha256"]) == wanted
+        and entry["filings"] >= filings
         for entry in _entries()
     )

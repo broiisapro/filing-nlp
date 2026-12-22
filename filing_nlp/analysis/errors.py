@@ -232,11 +232,11 @@ def _analyse(args: argparse.Namespace) -> int:
     for candidate in candidates:
         # Mistakes on the test filings give the score away, so the scoring must be on record.
         if run.counts_as_test and not ledger.was_scored(
-            candidate.name, candidate.version, run.corpus_sha256
+            candidate.name, candidate.version, run.corpus_sha256, len(candidate.rows.accessions)
         ):
             print(
                 f"errors failed: {candidate.name} ({candidate.version}) has not been scored on "
-                "these test filings. Run filing-nlp eval first, which records it.",
+                "all of these test filings. Run filing-nlp eval first, which records it.",
                 file=sys.stderr,
             )
             return 1

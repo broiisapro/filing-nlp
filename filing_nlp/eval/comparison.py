@@ -97,8 +97,11 @@ def render(
     """`reports` holds every model asked for, None for one without predictions."""
     scored = {name: report for name, report in reports.items() if report is not None}
     first = next(iter(scored.values()))
-    split = first["split"]
-    lines = [f"# Model comparison on the {split} split", ""]
+    split, limit = first["split"], first["limit"]
+    part = f"first {limit} {'filing' if limit == 1 else 'filings'} of the " if limit else ""
+    lines = [f"# Model comparison on the {part}{split} split", ""]
+    if limit:
+        lines += ["**Not a full run.** The scores leave out the rest of the split.", ""]
     if first["practice"]:
         lines += [
             "**Practice run.** These are the few filings kept with the code for tests. "
@@ -120,7 +123,7 @@ def render(
     for group, title in GROUPS.items():
         lines += [f"## {title}", ""]
         if first[group] is None:
-            lines += ["None in this split.", ""]
+            lines += ["None among these filings." if limit else "None in this split.", ""]
             continue
         if group == "unseen_companies":
             lines += ["Only companies that have no filing in the training data.", ""]
