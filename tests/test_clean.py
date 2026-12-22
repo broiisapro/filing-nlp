@@ -1,0 +1,270 @@
+"""Cleaning keeps what a filing says and drops its frame."""
+
+import re
+import time
+from pathlib import Path
+
+import pytest
+
+from filing_nlp.corpus.clean import clean_html, clean_text, decode_html, html_to_text
+from filing_nlp.sec.client import SecClient
+
+FOLDER = Path(__file__).parent / "fixtures" / "sec"
+
+
+def raw(name: str) -> str:
+    (path,) = (FOLDER / "raw" / "www.sec.gov").rglob(name)
+    return decode_html(path.read_bytes())
+
+
+ALL = sorted(p.name for p in (FOLDER / "raw" / "www.sec.gov").rglob("*.htm"))
+
+
+# --- real filings ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        (
+            "delta_i8k.htm",
+            ["Payroll Support Program", "Delta yesterday a", "Delta Air Lines, Inc. (“Delta”)"],
+        ),
+        (
+            "tgt-20231018.htm",
+            ["364-Day Credit Agreement", "October 28, 2023", "Citibank, N.A., as"],
+        ),
+        ("form8k.htm", ["2020 Annual Meeting of Stockholders", "On April 1"]),
+        ("a8k042519.htm", ["Annual Meeting of Stockholder", "Ernst & Young"]),
+        ("d489050d8k.htm", ["15,087,355 398,025 4,708,004"]),
+        (
+            "ef20016935_8k.htm",
+            ["Viessmann", "Investor Rights Agreement", "Bridge Credit Agreement"],
+        ),
+        ("ny20016462x1_8k.htm", ["$10.0 billion", "CrownRock"]),
+        (
+            "tm2310901d1_8k.htm",
+            ["$750,000,000", "This Current Report does not constitute an offer"],
+        ),
+        ("d860516d8k.htm", ["Series K", "On March 7, 2025", "On March 13, 2025"]),
+        ("wfc-8k_071119.htm", []),
+    ],
+)
+def test_the_substance_stays(name: str, kept: list[str]) -> None:
+    text = clean_html(raw(name))
+    assert [phrase for phrase in kept if phrase not in text] == []
+
+
+FRAME = re.compile(
+    r"commission file|check the appropriate box|17 CFR|emerging growth company|"
+    r"I\.?R\.?S\.? Employer|pursuant to the requirements of the securities|/s/|duly authorized|"
+    r"cover page interactive data",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.parametrize("name", ALL)
+def test_cover_signature_and_exhibit_list_are_gone(name: str) -> None:
+    text = clean_html(raw(name))
+    assert FRAME.search(text) is None
+
+
+@pytest.mark.parametrize("name", ALL)
+def test_most_of_the_body_is_left(name: str) -> None:
+    """Between the first item heading and the exhibit list or signature, little may go missing."""
+    whole = html_to_text(raw(name))
+    start = re.search(r"(?m)^items?\s+(?!9\.01)\d\.\d\d", whole, re.IGNORECASE)
+    if start is None:
+        assert name == "wfc-8k_071119.htm"  # Nothing but exhibits.
+        return
+    end = re.search(r"(?mi)^(item\s+9\.01|signatures?\s*$)", whole[start.end() :])
+    body = whole[start.end() :][: end.start() if end else None]
+    if len(body) > 200:
+        assert len(clean_html(raw(name))) > 0.6 * len(body) - 300
+
+
+@pytest.mark.parametrize("name", ALL)
+def test_cleaning_again_changes_nothing(name: str) -> None:
+    once = clean_html(raw(name))
+    assert clean_text(once) == once
+
+
+# --- text from HTML -------------------------------------------------------------------------
+
+
+def test_hidden_parts_are_left_out() -> None:
+    page = (
+        "<html><head><title>8-K</title><style>p {}</style></head><body>"
+        '<div style="display: none"><ix:header>dei:Hidden 0000320193</ix:header></div>'
+        "<script>var a;</script><p>Sales rose.</p></body></html>"
+    )
+    assert html_to_text(page) == "Sales rose."
+
+
+def test_words_split_across_tags_stay_whole_and_blocks_stay_apart() -> None:
+    page = "<div>S<b>ales</b> <i>rose</i>\n in <span>May</span>.</div><div>Costs&nbsp;fell.</div>"
+    assert html_to_text(page) == "Sales rose in May.\nCosts fell."
+
+
+def test_a_table_row_is_one_line() -> None:
+    page = (
+        "<table><tr><td><p>Lee</p></td><td>10</td><td></td><td><div>2</div></td></tr>"
+        "<tr><td>Ito</td><td>9</td></tr></table>"
+    )
+    assert html_to_text(page) == "Lee 10 2\nIto 9"
+
+
+def test_a_table_used_for_layout_keeps_its_paragraphs() -> None:
+    page = "<table><tr><td></td><td><p>One.</p><p>Two.</p></td></tr></table>"
+    assert html_to_text(page) == "One.\nTwo."
+
+
+def test_very_deep_html_does_not_crash() -> None:
+    page = "<div>" * 5000 + "Sales rose." + "</div>" * 5000
+    assert "Sales rose." in html_to_text(page)
+
+
+def test_bytes_that_are_not_utf8() -> None:
+    assert decode_html("Estée “Lauder”".encode()) == "Estée “Lauder”"
+    assert decode_html("Estée “Lauder”".encode("cp1252")) == "Estée “Lauder”"
+
+
+# --- text that was pasted -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["", "   \n ", "Sales rose.", "First line.\nSecond line."])
+def test_text_without_a_frame_is_left_alone(text: str) -> None:
+    assert clean_text(text) == text.strip()
+
+
+def test_text_before_a_heading_stays_when_there_is_no_cover_page() -> None:
+    assert clean_text("Sales rose.\nItem 8.01 Other Events.\nA plant opened.") == (
+        "Sales rose.\nA plant opened."
+    )
+
+
+def test_pasted_text_that_mentions_the_form_is_not_a_cover_page() -> None:
+    text = "Sales rose.\nSee our Current Report on Form 8-K\nfiled in May."
+    assert clean_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-" * 300_000,
+        "Total " + "." * 300_000 + " 5",
+        " " * 300_000 + "x",
+        "It rose. " * 30_000 + "See Item 2.02.",
+        "( Item 2.02 " * 20_000,
+        "of " * 100_000 + "Item 2.02",
+        "“" * 100_000 + "Item 2.02",
+    ],
+    ids=["dashes", "dots", "spaces", "sentences", "brackets", "small words", "quotes"],
+)
+def test_long_odd_text_is_cleaned_quickly(text: str) -> None:
+    start = time.perf_counter()
+    clean_text(text)
+    assert time.perf_counter() - start < 5
+
+
+COVER = "FORM 8-K\n(Commission File Number) 1-2\nAcme Inc.\n"
+
+
+def test_an_introductory_note_is_kept() -> None:
+    text = clean_text(
+        COVER + "Introductory Note\nAcme bought Bolt.\nItem 2.01\nIt paid $5 million."
+    )
+    assert text == "Introductory Note\nAcme bought Bolt.\nIt paid $5 million."
+
+
+def test_a_table_of_contents_does_not_hide_the_filing() -> None:
+    contents = "Item 8.01 Other Events\nItem 9.01 Financial Statements and Exhibits\nSIGNATURE\n"
+    signed = (
+        "SIGNATURE\nPursuant to the requirements of the Securities Exchange Act of 1934, "
+        "the registrant has duly caused this report to be signed.\nBy: /s/ A. Lee\n"
+    )
+    text = clean_text(
+        COVER + contents + "Item 8.01 Other Events\nA plant opened.\n"
+        "Item 9.01 Financial Statements and Exhibits\n99.1 Release\n" + signed
+    )
+    assert text == "A plant opened."
+
+
+def test_a_signature_heading_with_brackets_is_not_kept() -> None:
+    signed = "Signature(s)\nPursuant to the requirements of the Securities Exchange Act of 1934"
+    assert clean_text(f"{COVER}Item 8.01\nA plant opened.\n{signed}") == "A plant opened."
+
+
+def test_items_after_the_exhibit_list_are_kept() -> None:
+    text = clean_text(
+        COVER + "Item 9.01\n99.1 Press release\nItem 8.01\nA plant opened.\nEXHIBIT INDEX\n99.1 x"
+    )
+    assert text == "A plant opened."
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        # Says only where to look, so all of it goes.
+        (
+            "The information set forth in Item 2.03 is incorporated by reference into this Item 1.01.",
+            "",
+        ),
+        (
+            "The information in this Item 7.01, including Exhibit 99.1, shall not be deemed “filed” for purposes of Section 18 of the U.S. Securities Exchange Act of 1934.",
+            "",
+        ),
+        (
+            "Please see Item 1.01 above, which information is incorporated by reference into this Item 2.03.",
+            "",
+        ),
+        (
+            "Item 8.01 of this Current Report on Form 8-K is incorporated by reference into this Item 1.01.",
+            "",
+        ),
+        ("Exhibit 99.1 is hereby incorporated by reference into this Item 8.01.", ""),
+        (
+            "In accordance with General Instruction B.2 of Form 8-K, the information furnished pursuant to this Item 2.02 shall not be deemed “filed”.",
+            "",
+        ),
+        (
+            "The release is being furnished, not filed, pursuant to Items 2.02 and 7.01 of Form 8-K.",
+            "The release is being furnished, not filed.",
+        ),
+        ("See “Item 9.01 – Financial Statements and Exhibits.”", ""),
+        # The same boilerplate without an item is no cue and stays.
+        (
+            "The information in Exhibit 99.1 shall not be deemed “filed”.",
+            "The information in Exhibit 99.1 shall not be deemed “filed”.",
+        ),
+        # Says something as well, so only the mention goes.
+        (
+            "On May 1, Acme issued a press release, furnished pursuant to Item 2.02 as Exhibit 99.1 and incorporated by reference.",
+            "On May 1, Acme issued a press release, furnished as Exhibit 99.1 and incorporated by reference.",
+        ),
+        (
+            "Under the Certificate (as defined in Item 5.03 below), dividends stop.",
+            "Under the Certificate, dividends stop.",
+        ),
+        (
+            "Mr. Lee joined Acme, as described in Item 1.01 of this Current Report on Form 8-K.",
+            "Mr. Lee joined Acme, as described.",
+        ),
+    ],
+)
+def test_sentences_that_name_items(sentence: str, expected: str) -> None:
+    assert clean_text(f"It paid $5.\n{sentence}\nIt left.") == "\n".join(
+        part for part in ("It paid $5.", expected, "It left.") if part
+    )
+
+
+def test_page_numbers_go_but_numbers_in_tables_stay() -> None:
+    assert clean_text("Sales rose.\n3\nVotes 12 7\n1,204\nIt closed.") == (
+        "Sales rose.\nVotes 12 7\n1,204\nIt closed."
+    )
+
+
+def test_offline_client_and_folder_agree() -> None:
+    with SecClient(FOLDER, offline=True) as sec:
+        assert sec.filings(320193)
+    assert len(ALL) == 50
