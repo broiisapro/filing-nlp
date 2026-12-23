@@ -8,6 +8,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from test_llm import Client
 from test_llm_provider import FakeServer, Reply, answer
 
 from filing_nlp import cli
@@ -209,12 +210,15 @@ def test_training_labels_do_not_come_through_a_command(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("LLM_COMMAND", "true {system}")
+    # A command that would answer every release, so that only the refusal can stop the run.
+    client = Client(tmp_path, monkeypatch)
+    client.plan(answer='{"label": "none"}')
 
-    assert label(tmp_path, source, "live", "--max-calls", "3") == 1
+    assert label(tmp_path, source, "live", "--max-calls", "20") == 1
 
-    assert "LLM_COMMAND" in capsys.readouterr().err
+    assert client.calls == []
     assert server.seen == []
+    assert "silver labels are not taken from the command" in capsys.readouterr().err
     assert not (tmp_path / "silver.parquet").exists()
 
 
