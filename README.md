@@ -2,7 +2,7 @@
 
 filing-nlp classifies what an SEC 8-K filing is about (earnings, executive changes, material agreements, acquisitions, financings) from the text alone. Labels come from EDGAR's own item metadata, item headings are stripped so that they don't give the answer away, and the test set holds out both later years and companies never seen in training. A small encoder fine-tuned on a laptop is compared with a prompt-only LLM and a TF-IDF baseline on accuracy, calibration and cost.
 
-<!-- from-reports:result -->
+<!-- from-reports:result edb05c9cf759 -->
 **The fine-tuned encoder beats the TF-IDF baseline. It and the prompt-only LLM baseline split the result.**
 
 On 5,782 test filings the encoder's macro F1 is 0.837 against 0.799 for TF-IDF, ahead by 0.038 (0.021 to 0.053); on micro F1 it is ahead by 0.046 (0.040 to 0.052). The LLM is ahead of the encoder on macro F1 by 0.017 (0.001 to 0.034). The encoder is ahead of the LLM on micro F1 by 0.014 (0.007 to 0.020).
@@ -16,7 +16,7 @@ The web demo running the fine-tuned model, which is not published yet, on one te
 
 ## Results
 
-<!-- from-reports:comparison -->
+<!-- from-reports:comparison 60dbe8fc8978 -->
 Test split, 5,782 filings. Brackets are 95% intervals.
 
 | Model | Macro F1 | Micro F1 | All labels right | Calibration error |
@@ -33,7 +33,7 @@ Macro F1 is the plain average over labels, so rare labels count as much as commo
 
 ### Companies never seen in training
 
-<!-- from-reports:unseen -->
+<!-- from-reports:unseen edb05c9cf759 -->
 1,226 of the test filings are from companies with no filing in the training data.
 
 | Model | Macro F1 | Micro F1 | All labels right | Calibration error |
@@ -48,7 +48,7 @@ Here the encoder is still ahead of TF-IDF, by 0.062 (0.016 to 0.108) on macro F1
 
 ### Speed, memory and cost
 
-<!-- from-reports:speed -->
+<!-- from-reports:speed 1c2916a4d3fe -->
 | Model | Median time for one filing | Filings a second, batches of 32 | API cost per 1,000 |
 | --- | --- | --- | --- |
 | TF-IDF baseline | not measured yet | not measured yet | no API fee |
@@ -65,7 +65,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ### How the LLM baseline was run
 
-<!-- from-reports:llm-run -->
+<!-- from-reports:llm-run e4600847cf8a -->
 - Model: claude-sonnet-5-6, version `llm-a2f85104499a` here. It got the list of labels and the filing, and no examples. Filings over 3,000 pieces (words and punctuation marks) were cut in the middle.
 - It ran through a command-line client on a subscription, on 2026-12-22. Every filing of the test split was asked about once. One answer couldn't be read and counts as an abstention.
 - The client doesn't let you set the temperature, so another run may give other answers. The model's reasoning can't be switched off, so it was set to the lowest effort.
@@ -77,7 +77,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ## What the models get wrong
 
-<!-- from-reports:errors -->
+<!-- from-reports:errors 4d91decef676 -->
 - 62% of the encoder's wrong labels are Regulation FD disclosure or other events, two items a company can use for almost any news.
 - 2,406 of the 5,782 test filings are too long for the encoder to read whole. It misses 68 of the 90 labels (76%) whose section is in the part it skips, against 9% of the labels it can read.
 - In 23 test filings the headings in the document disagree with the items EDGAR lists, which is where the labels come from.
@@ -108,7 +108,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ### Data and labels
 
-<!-- from-reports:data -->
+<!-- from-reports:data 7e33da9d7c29 -->
 - **Data:** 20,827 8-K filings of 300 large US companies from SEC EDGAR, main document only.
 - **Labels (12, a filing can have several):** material agreement (1.01), agreement terminated (1.02), acquisition or disposal (2.01), earnings results (2.02), new debt or obligation (2.03), unregistered share sale (3.02), director or officer change (5.02), charter or bylaw change (5.03), shareholder vote (5.07), regulation FD disclosure (7.01), other events (8.01), any other item.
 - **Companies held out of training:** 20%, chosen by a hash of their SEC number.
@@ -122,7 +122,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ### Model
 
-<!-- from-reports:model -->
+<!-- from-reports:model 35c995580687 -->
 - **Base model:** `answerdotai/ModernBERT-base` (Apache-2.0), revision `8949b909`, fine-tuned with one output per label.
 - **Input:** the first 382 and the last 128 tokens of the cleaned text.
 - **Training:** learning rate 0.0001, batch 8, up to 3 epochs, bfloat16, seed 13, on an Apple-silicon GPU. Time and memory are in [the run notes](benchmarks/real-run.md).
@@ -132,7 +132,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ### Scores by label
 
-<!-- from-reports:per-label -->
+<!-- from-reports:per-label edb05c9cf759 -->
 | Label | Test filings | F1 TF-IDF | F1 fine-tuned | F1 LLM |
 | --- | --- | --- | --- | --- |
 | Material agreement | 695 | 0.847 | 0.872 | 0.833 |

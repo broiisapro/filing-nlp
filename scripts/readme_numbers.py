@@ -3,16 +3,22 @@
     uv run python scripts/readme_numbers.py              rewrite the marked blocks
     uv run python scripts/readme_numbers.py --check      fail if the README differs
     uv run python scripts/readme_numbers.py --self-test  show that an edited number fails
-    uv run python scripts/readme_numbers.py --release    also fail while something is unmeasured
+    uv run python scripts/readme_numbers.py --release    also fail if the README is behind its
+                                                         files or something is unmeasured
 
 Every figure sits between `<!-- from-reports:NAME -->` and `<!-- /from-reports -->` and comes
 from `reports/`, `configs/`, or `benchmarks/real-run.md` (the sizes of train and validation).
 Outside those blocks and code, the README may not hold a number at all. A figure that nobody
 has measured is written as "not measured yet" and listed as a gap.
+
+Each block records a fingerprint of the files it was written from. While they are unchanged the
+block must match them exactly. Once one changes, `--check` only says that the block is behind, so
+that a change to a report is not stopped by a page it doesn't touch. `--release` fails then.
 """
 
 import argparse
 import csv
+import hashlib
 import json
 import re
 import sys
@@ -21,7 +27,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-BLOCK = re.compile(r"(<!-- from-reports:([a-z-]+) -->\n)(.*?)(<!-- /from-reports -->)", re.DOTALL)
+BLOCK = re.compile(
+    r"<!-- from-reports:([a-z-]+)(?: ([0-9a-f]+))? -->\n(.*?)<!-- /from-reports -->", re.DOTALL
+)
 # Names with digits in them that are not figures.
 NOT_FIGURES = ("8-K/A", "8-K", "Python 3.12", "F1")
 NOT_MEASURED = "not measured yet"
@@ -331,16 +339,58 @@ BLOCKS = {
 }
 
 
+COMPARISON = "reports/comparison.md"
+ABOUT_LLM = "reports/about-llm.md"
+SOURCES = {
+    "result": [COMPARISON],
+    "comparison": [COMPARISON, ABOUT_LLM],
+    "unseen": [COMPARISON],
+    "speed": [ABOUT_LLM, "reports/eval-ft.json", "reports/bench-*.json"],
+    "llm-run": [ABOUT_LLM],
+    "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],
+    "data": [
+        COMPARISON,
+        "benchmarks/real-run.md",
+        "configs/labels.yaml",
+        "configs/splits.yaml",
+        "configs/universe.csv",
+    ],
+    "model": ["configs/train.yaml", "reports/eval-ft.json"],
+    "per-label": [COMPARISON],
+}
+
+
+def fingerprint(name: str) -> str:
+    digest = hashlib.sha256()
+    for pattern in SOURCES[name]:
+        for path in sorted(ROOT.glob(pattern)):
+            digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def blocks_of(text: str) -> list[re.Match[str]]:
+    matches = list(BLOCK.finditer(text))
+    names = [match[1] for match in matches]
+    if sorted(names) != sorted(BLOCKS):
+        sys.exit(f"README: the blocks should be {sorted(BLOCKS)}, found {sorted(names)}")
+    return matches
+
+
 def render(text: str) -> str:
     """The README with every block written again from the files."""
 
     def block(match: re.Match[str]) -> str:
-        return match[1] + BLOCKS[match[2]]() + match[4]
+        name = match[1]
+        opening = f"<!-- from-reports:{name} {fingerprint(name)} -->\n"
+        return opening + BLOCKS[name]() + "<!-- /from-reports -->"
 
-    names = [match[2] for match in BLOCK.finditer(text)]
-    if sorted(names) != sorted(BLOCKS):
-        sys.exit(f"README: the blocks should be {sorted(BLOCKS)}, found {sorted(names)}")
+    blocks_of(text)
     return BLOCK.sub(block, text)
+
+
+def behind(text: str) -> list[str]:
+    """The blocks whose files have changed since they were written."""
+    return [match[1] for match in blocks_of(text) if match[2] != fingerprint(match[1])]
 
 
 def outside(text: str) -> str:
@@ -358,11 +408,16 @@ def outside(text: str) -> str:
 
 def problems(text: str) -> list[str]:
     result = []
-    for old, new in zip(BLOCK.finditer(text), BLOCK.finditer(render(text)), strict=True):
-        if old[3] != new[3]:
-            pairs = zip(old[3].splitlines(), new[3].splitlines(), strict=False)
+    stale = behind(text)
+    for match in blocks_of(text):
+        name, body = match[1], match[3]
+        if name in stale:
+            continue
+        expected = BLOCKS[name]()
+        if body != expected:
+            pairs = zip(body.splitlines(), expected.splitlines(), strict=False)
             line = next((f"'{a}' should be '{b}'" for a, b in pairs if a != b), "lines differ")
-            result.append(f"block {old[2]} does not match its files: {line}")
+            result.append(f"block {name} does not match its files: {line}")
     result += [
         f"a number outside the blocks: {line.strip()}"
         for line in outside(text).splitlines()
@@ -377,10 +432,14 @@ def self_test(text: str) -> int:
         sys.exit("self-test: the README must pass the check before numbers are edited")
     code = [m.span() for m in re.finditer(r"^```.*?^```$", text, re.MULTILINE | re.DOTALL)]
     code += [m.span() for m in re.finditer(r"`[^`\n]*`|\]\([^)\s]*\)|<!--.*?-->", text)]
-    blocks = [m.span(3) for m in BLOCK.finditer(text)]
+    stale = behind(text)
+    blocks = [m.span(3) for m in blocks_of(text) if m[1] not in stale]
+    skipped = [m.span(3) for m in blocks_of(text) if m[1] in stale]
     checked = 0
     for match in re.finditer(r"\d+", text):
         at = match.start()
+        if any(start <= at < end for start, end in skipped):
+            continue
         in_block = any(start <= at < end for start, end in blocks)
         if not in_block and any(start <= at < end for start, end in code):
             continue
@@ -412,12 +471,17 @@ def main() -> int:
     wrong = problems(text)
     for problem in wrong:
         print(problem, file=sys.stderr)
+    stale = behind(text)
+    for name in stale:
+        print(
+            f"behind its files: block {name}; run scripts/readme_numbers.py and commit the README"
+        )
     gaps = re.findall(r"<!-- gap: (.*?) -->", text)
     for gap in gaps:
         print(f"not measured: {gap}")
-    if wrong or (args.release and gaps):
+    if wrong or (args.release and (gaps or stale)):
         return 1
-    print("README figures match their files")
+    print("README figures match their files" if not stale else "no edited figure found")
     return 0
 
 
