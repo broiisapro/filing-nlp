@@ -28,7 +28,7 @@ A web page (Streamlit) does the same for one text or one filing at a time.
 | 503 | SEC or the saved files cannot be used just now |
 | 500 | Something else failed; the server's log has the error |
 
-**Benchmark.** `bench` samples up to 200 test filings and times calls of the model at batch sizes 1 and 32, at least 20 calls each, after three calls that are thrown away. It records the machine, the library versions and how busy the machine was.
+**Benchmark.** `bench` samples up to 200 test filings and times calls of the model at batch sizes 1 and 32, at least 20 calls each, after three calls that are thrown away. It records the machine, the library versions and how busy the machine was. For a model that `serve` can open, it also records the peak memory of a server process that loaded it and answered the same filings. `--model tfidf` times the TF-IDF baseline, which is fitted from the corpus first; the fitting is not timed.
 
 ## Why
 
@@ -84,7 +84,7 @@ Each result has `accession` (null for a pasted text), `probabilities` (one per l
 | Command | Options (default) |
 |---|---|
 | `serve` | `--model` (required); `--host` (`127.0.0.1`); `--port` (`8080`); `--data` (`data`); `--device` (`cpu`); `--limit` lowers the most items per request |
-| `bench` | `--model` (required); `--corpus` (`data/corpus.parquet`); `--batch-size` (1 and 32); `--limit` (200 filings); `--seed`; `--device` (`cpu`); `--out` (`reports`) |
+| `bench` | `--model` (required: a model folder, `stub` or `tfidf`); `--corpus` (`data/corpus.parquet`); `--batch-size` (1 and 32); `--limit` (200 filings); `--seed`; `--device` (`cpu`); `--out` (`reports`) |
 
 `bench` writes `bench-<model version>-<device>.json`. The `cost` command reads these files from its own `--out` folder.
 
