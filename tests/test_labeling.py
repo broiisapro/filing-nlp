@@ -115,11 +115,7 @@ def test_the_draw_depends_on_the_seed_and_not_on_the_order_of_rows() -> None:
 
 
 def test_the_committed_list_is_the_one_first_drawn() -> None:
-    """It has a second name for code that has not changed over to the new one."""
-    folder = ROOT / "data" / "labels"
-    listed = folder / release_list.LIST_NAME
-    assert listed.read_bytes() == (folder / "guidance_gold.sample.json").read_bytes()
-    drawn = release_list.read_sample(listed)
+    drawn = release_list.read_sample(ROOT / "data" / "labels" / release_list.LIST_NAME)
     assert (len(drawn.releases), drawn.seed) == (release_list.SIZE, release_list.SEED)
     assert drawn.fingerprint == "92e2dcd093fd"
 
