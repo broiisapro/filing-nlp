@@ -1,10 +1,13 @@
 """`predict-llm`: the prompt, reading answers, and the three modes. No call leaves this machine."""
 
 import json
+import shlex
+import sys
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 import pytest
@@ -23,7 +26,7 @@ PLACEHOLDER = "placeholder-for-the-key"
 @pytest.fixture(autouse=True)
 def no_settings_from_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """A real key in the developer's shell must never reach a test."""
-    for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_EXTRA_HEADERS"):
+    for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_EXTRA_HEADERS", "LLM_COMMAND"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -583,3 +586,106 @@ def test_mock_says_how_much_a_live_run_would_send(
     characters = sum(len(m["content"]) for text in texts for m in prompt.messages(text)[0])
     printed = capsys.readouterr().out
     assert f"A live run over these filings makes 3 calls with {characters:,} characters" in printed
+
+
+CLIENT = FIXTURES / "llm" / "client.py"
+
+
+class Client:
+    """The stand-in command-line client, with the plan it follows and the calls it got."""
+
+    def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.plan_path = folder / "plan.json"
+        self.plan()
+        command = [sys.executable, str(CLIENT), str(self.plan_path), "{system}"]
+        monkeypatch.setenv("LLM_COMMAND", shlex.join(command))
+        monkeypatch.setenv("LLM_MODEL", "fake-model")
+
+    def plan(self, **plan: object) -> None:
+        self.plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    @property
+    def calls(self) -> list[dict[str, Any]]:
+        log = self.plan_path.with_suffix(".log")
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Client:
+    return Client(tmp_path, monkeypatch)
+
+
+def recorded(tmp_path: Path) -> list[str]:
+    return sorted(record.accession for record in read_folder(tmp_path / "recordings")[0])
+
+
+def test_a_command_can_answer_in_place_of_a_server(
+    tmp_path: Path, corpus: Path, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.plan(answer='{"labels": ["item_8_01"]}')
+
+    assert predict(tmp_path, corpus, "live", "--max-calls", "3") == 0
+
+    prompt = zero_shot.load_prompt()
+    assert {call["system"] for call in client.calls} == {prompt.system}
+    assert sorted(call["said"] for call in client.calls) == sorted(
+        prompt.messages(text)[0][1]["content"] for text in schemas.read_corpus(corpus)["text"]
+    )
+    record = read_folder(tmp_path / "recordings")[0][0]
+    assert (record.model, record.input_tokens, record.output_tokens) == ("fake-model", 642, 9)
+    live = predictions(tmp_path)
+
+    monkeypatch.delenv("LLM_COMMAND")
+    assert predict(tmp_path, corpus, "recorded") == 0
+    assert predictions(tmp_path).equals(live)
+
+
+def test_no_more_than_four_commands_run_at_once(tmp_path: Path, client: Client) -> None:
+    client.plan(delay=0.3)
+
+    assert predict(tmp_path, many_filings(tmp_path, 12), "live", "--max-calls", "12") == 0
+
+    calls = client.calls
+    at_once = [
+        sum(other["started"] <= call["started"] < other["ended"] for other in calls)
+        for call in calls
+    ]
+    assert len(calls) == 12
+    assert 1 < max(at_once) <= 4
+
+
+def test_a_usage_limit_stops_the_run_and_the_next_one_carries_on(
+    tmp_path: Path, client: Client, capsys: pytest.CaptureFixture[str]
+) -> None:
+    corpus = many_filings(tmp_path, 12)
+    client.plan(fail_on="Number 0.", problem="You've hit your usage limit", delay=0.05)
+
+    assert predict(tmp_path, corpus, "live", "--max-calls", "12") == 1
+
+    saved = recorded(tmp_path)
+    assert "usage limit" in capsys.readouterr().err
+    assert len(client.calls) < 12, "no new call once the limit was reported"
+    assert len(saved) == len(client.calls) - 1, "answers already under way were kept"
+
+    client.plan()
+    assert predict(tmp_path, corpus, "live", "--max-calls", "12") == 0
+    assert len(recorded(tmp_path)) == 12
+    assert len(client.calls) == 12 + 1
+
+
+def test_an_answer_from_another_model_stops_the_run(
+    tmp_path: Path, corpus: Path, client: Client, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client.plan(models=["fake-model", "other-model"])
+
+    assert predict(tmp_path, corpus, "live", "--max-calls", "3") == 1
+
+    assert "other-model" in capsys.readouterr().err
+    assert recorded(tmp_path) == []
+
+
+def test_a_command_run_keeps_to_the_limit(tmp_path: Path, client: Client) -> None:
+    assert predict(tmp_path, many_filings(tmp_path, 8), "live", "--max-calls", "5") == 1
+
+    assert len(client.calls) == 5
+    assert len(recorded(tmp_path)) == 5

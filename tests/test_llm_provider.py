@@ -2,11 +2,13 @@
 
 import json
 import logging
+import sys
 import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,10 +16,13 @@ import pytest
 from filing_nlp.interfaces import Completion, LLMProvider, Message
 from filing_nlp.llm.provider import (
     CallLimitReached,
+    CommandProvider,
+    CommandSettings,
     LiveProvider,
     LiveSettings,
     MockProvider,
     ProviderError,
+    RunOver,
 )
 
 # Not a real key: a marker to look for in logs, errors and answers.
@@ -347,3 +352,138 @@ def test_extra_request_fields_cannot_replace_the_providers_own(
 ) -> None:
     with pytest.raises(ValueError, match=name):
         live(server, extra_body={name: 1})
+
+
+CLIENT = Path(__file__).parent / "fixtures" / "llm" / "client.py"
+
+
+def command(tmp_path: Path, **plan: object) -> CommandSettings:
+    (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    parts = (sys.executable, str(CLIENT), str(tmp_path / "plan.json"), "{system}")
+    return CommandSettings(parts, "fake-model")
+
+
+def logged(tmp_path: Path) -> list[dict[str, Any]]:
+    lines = (tmp_path / "plan.log").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+BOTH: list[Message] = [
+    {"role": "system", "content": "Sort the filing."},
+    {"role": "user", "content": "Filing: text"},
+]
+
+
+def test_a_command_gets_the_system_prompt_as_an_argument_and_the_rest_on_stdin(
+    tmp_path: Path,
+) -> None:
+    reply = CommandProvider(command(tmp_path), max_calls=1).complete(BOTH)
+
+    (call,) = logged(tmp_path)
+    assert (call["system"], call["said"]) == ("Sort the filing.", "Filing: text")
+    assert reply == Completion('{"labels": ["other"]}', 642, 9, "fake-model")
+
+
+def test_a_command_runs_in_an_empty_folder_without_our_variables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOME_API_KEY", "placeholder-for-the-key")
+    monkeypatch.setenv("SOME_AUTH_TOKEN", "placeholder-for-the-token")
+
+    provider = CommandProvider(command(tmp_path), max_calls=1)
+    provider.complete(BOTH)
+    provider.close()
+
+    (call,) = logged(tmp_path)
+    assert not {"SOME_API_KEY", "SOME_AUTH_TOKEN"} & set(call["env"])
+    assert call["files"] == []
+    assert Path(call["cwd"]).resolve() != Path.cwd().resolve()
+    assert not Path(call["cwd"]).exists()
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        {"problem": "Claude usage limit reached|1766440000"},
+        {"problem": "You've hit your session limit, resets 5pm"},
+        {"problem": "API Error: rate limited", "status": 429},
+    ],
+)
+def test_a_command_that_reports_a_limit_ends_the_run(tmp_path: Path, plan: dict[str, Any]) -> None:
+    provider = CommandProvider(command(tmp_path, fail_on="Filing", **plan), max_calls=1)
+
+    with pytest.raises(RunOver, match="limit"):
+        provider.complete(BOTH)
+
+
+def test_a_command_error_about_one_request_does_not_end_the_run(tmp_path: Path) -> None:
+    plan = {"fail_on": "Filing", "problem": "the request was refused", "status": 400}
+    provider = CommandProvider(command(tmp_path, **plan), max_calls=1)
+
+    with pytest.raises(ProviderError, match="refused") as caught:
+        provider.complete(BOTH)
+
+    assert not isinstance(caught.value, RunOver)
+    assert caught.value.status == 400
+
+
+@pytest.mark.parametrize("models", [["other-model"], ["fake-model", "other-model"]])
+def test_a_command_answer_from_another_model_ends_the_run(
+    tmp_path: Path, models: list[str]
+) -> None:
+    provider = CommandProvider(command(tmp_path, models=models), max_calls=1)
+
+    with pytest.raises(RunOver, match="other-model"):
+        provider.complete(BOTH)
+
+
+@pytest.mark.parametrize("raw", ["not json", "[]", '{"result": "x"}', '{"is_error": false}'])
+def test_an_unreadable_command_reply_is_an_error(tmp_path: Path, raw: str) -> None:
+    provider = CommandProvider(command(tmp_path, raw=raw), max_calls=1)
+
+    with pytest.raises(ProviderError):
+        provider.complete(BOTH)
+
+
+def test_a_command_that_takes_too_long_is_stopped(tmp_path: Path) -> None:
+    provider = CommandProvider(command(tmp_path, delay=30), max_calls=1, timeout=0.5)
+
+    with pytest.raises(ProviderError, match="no reply"):
+        provider.complete(BOTH)
+
+
+def test_a_command_is_never_run_more_often_than_the_limit(tmp_path: Path) -> None:
+    provider = CommandProvider(command(tmp_path), max_calls=2)
+    provider.complete(BOTH)
+    provider.complete(BOTH)
+
+    with pytest.raises(CallLimitReached):
+        provider.complete(BOTH)
+
+    assert len(logged(tmp_path)) == 2
+    with pytest.raises(ValueError, match="max_calls"):
+        CommandProvider(command(tmp_path), max_calls=0)
+
+
+def test_command_settings_come_from_the_environment() -> None:
+    line = f'{sys.executable} -c pass --tools "" "{{system}}"'
+
+    settings = CommandSettings.from_env({"LLM_COMMAND": line, "LLM_MODEL": "fake-model"})
+
+    assert settings.command == (sys.executable, "-c", "pass", "--tools", "", "{system}")
+    assert settings.model == "fake-model"
+
+
+@pytest.mark.parametrize(
+    ("line", "model", "problem"),
+    [
+        ("", "fake-model", "LLM_COMMAND"),
+        (f"{sys.executable} {{system}}", "", "LLM_MODEL"),
+        (f"{sys.executable} -c pass", "fake-model", "system"),
+        ("no-such-program {system}", "fake-model", "no-such-program"),
+        (f'{sys.executable} "{{system}}', "fake-model", "LLM_COMMAND"),
+    ],
+)
+def test_bad_command_settings_are_refused(line: str, model: str, problem: str) -> None:
+    with pytest.raises(ProviderError, match=problem):
+        CommandSettings.from_env({"LLM_COMMAND": line, "LLM_MODEL": model})

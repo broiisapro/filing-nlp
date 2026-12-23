@@ -1,8 +1,8 @@
 """`filing-nlp predict-llm`: the zero-shot LLM baseline, one call per filing.
 
-The default mode replays recorded answers and needs no key. `live` calls the model, saves
-each answer as it arrives and skips filings already answered, so a stopped run continues
-where it stopped. `mock` answers from a fixed reply, to try a command without paying.
+The default mode replays recorded answers and needs no key. `live` calls the model, over
+HTTP or through the command in `LLM_COMMAND`, saves each answer as it arrives and skips
+filings already answered, so a stopped run continues where it stopped. `mock` answers from a fixed reply, to try a command without paying.
 
 `--limit N` takes a sample of the split, not its first N filings: the same one each time for
 the same `--seed`, with unseen companies and each label in about the split's proportions.
@@ -14,10 +14,12 @@ labels. A filing with no answer at all is not an abstention, and no file is writ
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 import sys
 from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,11 +31,16 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from filing_nlp import schemas
 from filing_nlp.interfaces import Completion, LLMProvider, Message
 from filing_nlp.llm.provider import (
+    AT_ONCE,
+    COMMAND_VAR,
     CallLimitReached,
+    CommandProvider,
+    CommandSettings,
     LiveProvider,
     LiveSettings,
     MockProvider,
     ProviderError,
+    RunOver,
 )
 from filing_nlp.llm.recordings import (
     DEFAULT_FOLDER,
@@ -195,25 +202,38 @@ class _Run:
     """
 
     def __init__(
-        self, prompt: Prompt, provider: LLMProvider, writer: RecordingWriter, models: set[str]
+        self,
+        prompt: Prompt,
+        provider: LLMProvider,
+        writer: RecordingWriter,
+        models: set[str],
+        at_once: int = 1,
     ) -> None:
         self.prompt = prompt
         self.provider = provider
         self.writer = writer
         self.models = models
+        self.at_once = at_once
         self.waiting: list[_Filing] = []  # refused, not yet saved
         self.refused = self.failed = self.answered = self.unreadable = 0
+        self.failed_in_a_row = self.asked = 0
+        self.stopping = False
         self.last_problem = ""
 
-    def _ask(self, messages: list[Message]) -> Completion:
+    def _result(self, call: Callable[[], Completion]) -> Completion:
         try:
-            return self.provider.complete(messages, RESPONSE_FORMAT)
+            return call()
         except CallLimitReached as error:
             raise Stop(f"{error}; run again to continue") from None
+        except RunOver as error:
+            raise Stop(str(error)) from None
         except ProviderError as error:
             if error.status in FATAL:
                 raise Stop(str(error)) from None
             raise
+
+    def _ask(self, messages: list[Message]) -> Completion:
+        return self._result(lambda: self.provider.complete(messages, RESPONSE_FORMAT))
 
     def _accepted(self, completion: Completion) -> None:
         """The server takes requests, so what it refused was about those filings."""
@@ -246,29 +266,55 @@ class _Run:
                 "look at the recordings before paying for more"
             )
 
+    def _take(self, filing: _Filing, future: "Future[Completion]", total: int) -> None:
+        self.asked += 1
+        try:
+            completion = self._result(future.result)
+        except ProviderError as error:
+            self.last_problem = str(error)
+            if error.status in REFUSED:
+                self.waiting.append(filing)
+                if len(self.waiting) == FAILURES_IN_A_ROW and not self.stopping:
+                    self._try_server()
+                return
+            self.failed += 1
+            self.failed_in_a_row += 1
+            if self.failed_in_a_row == FAILURES_IN_A_ROW:
+                raise Stop(
+                    f"{self.failed_in_a_row} requests failed in a row; the last: {error}"
+                ) from None
+            return
+        self.failed_in_a_row = 0
+        self._save(filing, completion)
+        if self.asked % 100 == 0:
+            print(f"{self.asked} of {total} asked", file=sys.stderr)
+
     def ask_all(self, filings: list[_Filing]) -> None:
-        failed_in_a_row = 0
-        for number, filing in enumerate(filings, 1):
-            try:
-                completion = self._ask(filing.messages)
-            except ProviderError as error:
-                self.last_problem = str(error)
-                if error.status in REFUSED:
-                    self.waiting.append(filing)
-                    if len(self.waiting) == FAILURES_IN_A_ROW:
-                        self._try_server()
-                    continue
-                self.failed += 1
-                failed_in_a_row += 1
-                if failed_in_a_row == FAILURES_IN_A_ROW:
-                    raise Stop(
-                        f"{failed_in_a_row} requests failed in a row; the last: {error}"
-                    ) from None
-                continue
-            failed_in_a_row = 0
-            self._save(filing, completion)
-            if number % 100 == 0:
-                print(f"{number} of {len(filings)} asked", file=sys.stderr)
+        """Ask about each filing, `at_once` at a time.
+
+        Once the run has to stop, no further call is started, but those under way are
+        waited for and their answers saved: they are already paid for.
+        """
+        remaining = iter(filings)
+        stop: Stop | None = None
+        with ThreadPoolExecutor(self.at_once) as pool:
+            running: dict[Future[Completion], _Filing] = {}
+            while True:
+                while not self.stopping and len(running) < self.at_once:
+                    if (filing := next(remaining, None)) is None:
+                        break
+                    call = pool.submit(self.provider.complete, filing.messages, RESPONSE_FORMAT)
+                    running[call] = filing
+                if not running:
+                    break
+                for future in wait(running, return_when=FIRST_COMPLETED).done:
+                    try:
+                        self._take(running.pop(future), future, len(filings))
+                    except Stop as error:
+                        stop = stop or error
+                        self.stopping = True
+        if stop:
+            raise stop
 
         if self.waiting:
             self._try_server()
@@ -294,9 +340,17 @@ def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) 
 
     if len(todo) > max_calls:
         print(f"{len(todo)} filings need a call and the limit is {max_calls}", file=sys.stderr)
-    provider = LiveProvider(LiveSettings.from_env(), max_calls=max_calls, extra_body=prompt.request)
+    provider: LiveProvider | CommandProvider
+    if os.environ.get(COMMAND_VAR, "").strip():
+        provider = CommandProvider(CommandSettings.from_env(), max_calls=max_calls)
+        at_once = AT_ONCE
+        print(f"Answers come from the command in {COMMAND_VAR}", file=sys.stderr)
+    else:
+        settings = LiveSettings.from_env()
+        provider = LiveProvider(settings, max_calls=max_calls, extra_body=prompt.request)
+        at_once = 1
     try:
-        live = _Run(prompt, provider, RecordingWriter(folder, prompt.hash), models)
+        live = _Run(prompt, provider, RecordingWriter(folder, prompt.hash), models, at_once)
         live.ask_all(todo)
     except Stop as error:
         answered = _paid(Recordings.load(folder, prompt.hash))
@@ -304,6 +358,8 @@ def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) 
         raise Stop(f"{error}\n{_unanswered(filings, done)}") from None
     finally:
         provider.close()
+    if isinstance(provider, CommandProvider) and provider.calls:
+        print(f"{provider.seconds / provider.calls:.1f} s for each call", file=sys.stderr)
     return provider.calls, live.refused
 
 
