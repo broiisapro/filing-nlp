@@ -39,8 +39,9 @@ DOCUMENTED = [
     "eval --corpus ./data/corpus.parquet --models tfidf,llm,ft --split test",
     "bench --model ./artifacts/model --device cpu",
     "serve --model ./artifacts/model",
-    "label-tool --task guidance --sample 300 --out data/labels/guidance_gold.jsonl",
-    "eval --task guidance --gold data/labels/guidance_gold.jsonl --models llm-silver,ft-guidance --mode recorded",
+    "label-tool --task guidance --sample 300 --out data/labels/guidance_person_labels.jsonl",
+    "eval --task guidance --labels data/labels/guidance_model_labels.jsonl --models llm-silver,ft-guidance --mode recorded",
+    "eval --task guidance --models most-common,keyword-rule",
     "export-onnx --model ./artifacts/model --int8 --out ./artifacts/model.onnx",
     "eval --models ft,ft-onnx --split test",
     "index --corpus ./data/corpus.parquet --out ./artifacts/index",
@@ -94,6 +95,20 @@ def test_eval_can_score_on_the_filings_one_model_answered() -> None:
 def test_the_corpus_commands_take_a_task(command: str) -> None:
     assert parse(command).task == "events"
     assert parse(f"{command} --task guidance").task == "guidance"
+
+
+def test_the_guidance_labels_are_an_option_of_eval(capsys: pytest.CaptureFixture[str]) -> None:
+    assert parse("eval --task guidance --models keyword-rule").labels is None
+    with pytest.raises(SystemExit):
+        cli.main(["eval", "--help"])
+    text = capsys.readouterr().out
+    assert "--labels" in text
+    for word in ("--gold", "hand-labelled", "human"):
+        assert word not in text
+
+
+def test_the_former_name_of_the_labels_option_still_works() -> None:
+    assert parse("eval --task guidance --models keyword-rule --gold x.jsonl").labels == "x.jsonl"
 
 
 def test_bench_help_says_that_tfidf_can_be_timed(capsys: pytest.CaptureFixture[str]) -> None:
