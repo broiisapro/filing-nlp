@@ -38,5 +38,5 @@ All 5,782 test filings. Ranges in brackets are 95% intervals of the difference.
 
 - The scores and differences: `filing-nlp eval --models ft,ft-onnx,ft-chunk --out reports/variants`, with `--corpus` and `--preds` for the real files.
 - The labels in the skipped part: `python -m filing_nlp.analysis.sections --models ft-chunk --cut-model ft-chunk --out reports/variants`, with the same options and `--model-folder`. In `label-checks.json`, "not read" means the part that the main model skips.
-- The table of long filings and the 116 filings were counted from the same predictions with a one-off script that is not in the repository.
+- The table of long filings, the wrong "Other events" labels and the 116 filings: `python -m filing_nlp.analysis.versions --models ft,ft-onnx,ft-chunk --out reports/variants`, with the same options. It writes `long-filings.json`, and a test compares this page with that file. It reads the finished predictions and records no test run.
 - The main model's line appears twice in the [record of test runs](../test-evaluations.jsonl). The second run scored the same predictions again for this comparison, gave the same scores, and nothing was chosen from it.
