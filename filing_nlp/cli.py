@@ -159,7 +159,7 @@ def _serve(parser: argparse.ArgumentParser) -> None:
 
 
 def _bench(parser: argparse.ArgumentParser) -> None:
-    _model(parser)
+    _model(parser, help="saved model folder, stub or tfidf")
     _corpus(parser)
     parser.add_argument("--batch-size", type=positive)
     _out(parser, "reports")

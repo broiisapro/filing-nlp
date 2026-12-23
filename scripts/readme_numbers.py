@@ -34,6 +34,7 @@ BLOCK = re.compile(
 # Names with digits in them that are not figures.
 NOT_FIGURES = ("8-K/A", "8-K", "Python 3.12", "F1")
 NOT_MEASURED = "not measured yet"
+TARGET_MS = 50
 MODELS = {
     "tfidf": "TF-IDF baseline",
     "ft": "Fine-tuned ModernBERT",
@@ -186,8 +187,43 @@ def timing(run: dict[str, Any]) -> list[str]:
     if 1 in sizes:
         ms = sizes[1]["p50_ms"]
         one = f"{ms:.0f} ms" if ms >= 10 else f"{ms:.1f} ms"
-    many = f"{sizes[32]['documents_per_second']:.0f}" if 32 in sizes else NOT_MEASURED
+    many = f"{sizes[32]['documents_per_second']:,.0f}" if 32 in sizes else NOT_MEASURED
     return [one, many]
+
+
+def conditions(runs: list[dict[str, Any]]) -> str:
+    """Where, when, on what and under how much other work the times were taken."""
+    machines = dict.fromkeys(
+        f"{run['machine']['processor']} with {run['machine']['cores']} cores and "
+        f"{run['machine']['memory_gb']:g} GB"
+        for run in runs
+    )
+    samples = dict.fromkeys(
+        f"{run['text_characters']['documents']} test filings as they are (median "
+        f"{run['text_characters']['p50']:,.0f} characters)"
+        for run in runs
+    )
+    dates = dict.fromkeys(run["measured_at"][:10] for run in runs)
+    load = max(run["load_average"]["before"][0] for run in runs)
+    return (
+        f"Measured on {'; '.join(machines)}, on {' and '.join(dates)}, on "
+        f"{'; '.join(samples)}, with a load average of at most {load:.1f} when each run began."
+    )
+
+
+def target() -> str:
+    """The speed this project set out to reach, against the slowest honest measurement."""
+    tokens = yaml.safe_load(read("configs/train.yaml"))["max_tokens"]
+    median = found(
+        r"^\| PyTorch \| \*\*(\d+) ms\*\* \|", read("benchmarks/onnx.md"), "benchmarks/onnx.md"
+    )[1]
+    if int(median) <= TARGET_MS:
+        sys.exit("benchmarks/onnx.md: the target is now met. Rewrite target() in this script.")
+    return (
+        f"The target of a median of at most {TARGET_MS} ms on the CPU, for a filing of {tokens} tokens, "
+        f"is **not met**: the fine-tuned model takes {median} ms on filings that long "
+        "([measured separately](benchmarks/onnx.md))."
+    )
 
 
 def speed() -> str:
@@ -215,14 +251,11 @@ def speed() -> str:
         ],
         rows,
     )
-    machines = dict.fromkeys(
-        f"{run['machine']['processor']}, {run['machine']['cores']} cores, "
-        f"{run['machine']['memory_gb']:g} GB, over {run['text_characters']['documents']} test "
-        f"filings, {run['measured_at'][:10]}"
-        for run in runs["tfidf"] + runs["ft"]
-    )
-    if machines:
-        text += f"\nMeasured on {'; and on '.join(machines)}.\n"
+    measured = runs["tfidf"] + runs["ft"]
+    if measured:
+        text += "\n" + conditions(measured) + "\n"
+    if runs["ft"]:
+        text += "\n" + target() + "\n"
     memory = next((run for run in runs["ft"] if "peak_memory_bytes" in run), None)
     if memory is None:
         text += f"\nMemory used while serving: {NOT_MEASURED}.\n"
@@ -372,6 +405,8 @@ SOURCES = {
         "reports/eval-ft.json",
         "reports/eval-tfidf.json",
         "reports/bench-*.json",
+        "benchmarks/onnx.md",
+        "configs/train.yaml",
     ],
     "llm-run": [ABOUT_LLM],
     "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],

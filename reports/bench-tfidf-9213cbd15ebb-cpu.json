@@ -1,0 +1,61 @@
+{
+  "measured_at": "2026-12-23T08:13:40Z",
+  "model_version": "tfidf-9213cbd15ebb",
+  "device": "cpu",
+  "seed": 0,
+  "warmup_calls": 3,
+  "text_characters": {
+    "documents": 200,
+    "p50": 1391.0,
+    "p95": 8843.949999999997,
+    "max": 35205
+  },
+  "results": [
+    {
+      "batch_size": 1,
+      "calls": 200,
+      "documents": 200,
+      "p50_ms": 0.6013540114508942,
+      "p95_ms": 1.1247832968365394,
+      "ms_per_document": 0.6916143810667563,
+      "documents_per_second": 1445.8924327998864
+    },
+    {
+      "batch_size": 32,
+      "calls": 20,
+      "documents": 640,
+      "p50_ms": 5.921583520830609,
+      "p95_ms": 9.453361055057032,
+      "ms_per_document": 0.19334374997015402,
+      "documents_per_second": 5172.135122828473
+    }
+  ],
+  "machine": {
+    "system": "Darwin 27.3.0",
+    "architecture": "arm64",
+    "processor": "Apple M5",
+    "cores": 10,
+    "memory_gb": 32.0
+  },
+  "libraries": {
+    "python": "3.12.13",
+    "torch": "2.16.0",
+    "transformers": "5.27.1",
+    "onnxruntime": "1.32.0",
+    "numpy": "2.5.5",
+    "polars": "2.2.0"
+  },
+  "load_average": {
+    "before": [
+      4.12060546875,
+      8.404296875,
+      15.94189453125
+    ],
+    "after": [
+      3.87060546875,
+      8.28125,
+      15.85400390625
+    ]
+  },
+  "busy": false
+}

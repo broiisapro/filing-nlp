@@ -1,6 +1,6 @@
 # filing-nlp
 
-filing-nlp classifies what an SEC 8-K filing is about (earnings, executive changes, material agreements, acquisitions, financings) from the text alone. Labels come from EDGAR's own item metadata, item headings are stripped so that they don't give the answer away, and the test set holds out both later years and companies never seen in training. A small encoder fine-tuned on a laptop is compared with a prompt-only LLM and a TF-IDF baseline on accuracy, calibration and cost.
+filing-nlp classifies what an SEC 8-K filing is about (earnings, executive changes, material agreements, acquisitions, financings) from the text alone. Labels come from EDGAR's own item metadata, item headings are stripped so that they don't give the answer away, and the test set holds out both later years and companies never seen in training. A small encoder fine-tuned on a laptop is compared with a prompt-only LLM and a TF-IDF baseline on accuracy, calibration, speed and cost.
 
 <!-- from-reports:result edb05c9cf759 -->
 **The fine-tuned encoder beats the TF-IDF baseline. It and the prompt-only LLM baseline split the result.**
@@ -48,19 +48,21 @@ Here the encoder is still ahead of TF-IDF, by 0.062 (0.016 to 0.108) on macro F1
 
 ### Speed, memory and cost
 
-<!-- from-reports:speed 5b53fe1466b2 -->
+<!-- from-reports:speed d47391d3721b -->
 | Model | Median time for one filing | Filings a second, batches of 32 | API cost per 1,000 |
 | --- | --- | --- | --- |
-| TF-IDF baseline | not measured yet | not measured yet | no API fee |
-| Fine-tuned ModernBERT | not measured yet | not measured yet | no API fee |
+| TF-IDF baseline, CPU | 0.6 ms | 5,172 | no API fee |
+| Fine-tuned ModernBERT, CPU | 75 ms | 9 | no API fee |
+| Fine-tuned ModernBERT, MPS | 29 ms | 21 | no API fee |
 | Prompt-only LLM | not compared | not compared | $3.60 |
 
-Memory used while serving: not measured yet.
+Measured on Apple M5 with 10 cores and 32 GB, on 2026-12-23, on 200 test filings as they are (median 1,391 characters), with a load average of at most 4.9 when each run began.
+
+The target of a median of at most 50 ms on the CPU, for a filing of 512 tokens, is **not met**: the fine-tuned model takes 135 ms on filings that long ([measured separately](benchmarks/onnx.md)).
+
+Peak memory of the fine-tuned model on CPU: 1.76 GB (serving process, peak resident memory, after answering the sample filings over HTTP in requests of up to 32).
 
 The LLM's cost ($20.84 for the whole test split) is what the same tokens would cost at API prices, not money paid. It leaves out the tokens its command-line client adds. No speed is claimed for it.
-<!-- gap: speed of the TF-IDF baseline -->
-<!-- gap: speed of the fine-tuned model -->
-<!-- gap: memory used while serving -->
 <!-- /from-reports -->
 
 ### How the LLM baseline was run
