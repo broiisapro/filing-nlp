@@ -42,6 +42,11 @@ INT8_SCORES = "reports/variants/eval-ft-onnx.json"
 SEARCH = "reports/search.md"
 RETRAINING = "docs/models.md"
 TARGET_MS = 50
+GUIDANCE_LABELS = "reports/guidance-labels.json"
+GUIDANCE_SCORES = {
+    "most-common, one fixed answer": "reports/eval-guidance-most-common.json",
+    "keyword rule": "reports/eval-guidance-keyword-rule.json",
+}
 MODELS = {
     "tfidf": "TF-IDF baseline",
     "ft": "Fine-tuned ModernBERT",
@@ -430,6 +435,52 @@ def retraining() -> str:
     )
 
 
+def guidance() -> str:
+    """The guidance task: who made the labels, how far they agreed, and the scores."""
+    labels = json.loads(read(GUIDANCE_LABELS))
+    runs = {name: json.loads(read(path)) for name, path in GUIDANCE_SCORES.items()}
+    for path, report in zip(
+        [GUIDANCE_LABELS, *GUIDANCE_SCORES.values()], [labels, *runs.values()], strict=True
+    ):
+        if report["labelled_by"] != "language model":
+            sys.exit(f"{path}: not a language model's labels. Rewrite guidance() in this script.")
+        if report["labels_sha256"] != labels["labels_sha256"]:
+            sys.exit(f"{path}: scored against other labels than {GUIDANCE_LABELS} describes")
+
+    def with_interval(score: dict[str, float]) -> str:
+        return f"{score['value']:.3f} ({score['low']:.3f} to {score['high']:.3f})"
+
+    total, settled = labels["releases"], labels["settled"]
+    kappa = labels["kappa"]
+    rows = [
+        [
+            name,
+            with_interval(run["accuracy"]),
+            with_interval(run["kappa"]),
+            with_interval(run["macro_f1"]),
+        ]
+        for name, run in runs.items()
+    ]
+    lowered = next(iter(runs.values()))["per_label"]["lowered"]["support"]
+    return (
+        "Does a press release raise, lower or keep the company's own forecast? "
+        "**The labels that answers are scored by were made by a language model, not a person.** "
+        "A score is agreement with a language model's labels. It does not show how often a person "
+        "would agree.\n\n"
+        f"Two language models each labelled all {total} test releases, neither seeing the other's "
+        f"answer. They gave the same label for {total - settled} of them "
+        f"({labels['same_label']['value']:.1%}); Cohen's kappa between them is "
+        f"{with_interval(kappa)}. The first of the two read the other {settled} again and settled "
+        "them, judging its own answers. Both have the same maker, so their agreement does not show "
+        "that the labels are right. No person has checked them.\n\n"
+        + table(["Baseline", "Same label as a language model", "Kappa", "Macro F1"], rows)
+        + "\nBrackets are 95% intervals. Only these two simple baselines are scored; no guidance "
+        f"model has been trained. Only {lowered} releases are labelled as lowering a forecast, so "
+        "that label's score is rough. [How the task works](docs/guidance.md) and "
+        "[the full comparison](reports/comparison-guidance.md).\n"
+    )
+
+
 def llm_run() -> str:
     return read("reports/about-llm.md")
 
@@ -546,6 +597,7 @@ BLOCKS = {
     "variants": variants,
     "search": search,
     "retraining": retraining,
+    "guidance": guidance,
     "llm-run": llm_run,
     "errors": errors,
     "data": data,
@@ -578,6 +630,7 @@ SOURCES = {
     "llm-run": [ABOUT_LLM],
     "search": [SEARCH],
     "retraining": [RETRAINING, "benchmarks/real-run.md"],
+    "guidance": [GUIDANCE_LABELS, *GUIDANCE_SCORES.values()],
     "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],
     "data": [
         COMPARISON,

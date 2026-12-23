@@ -8,7 +8,7 @@ This part scores the models on the same filings, compares them and lists their m
 - `filing-nlp errors` lists each model's most confident mistakes and counts which labels get confused.
 - Every real scoring of the test split is recorded in a file, called the ledger ([repeat checks](#the-ledger-and-practice-runs) in separate clones are not).
 
-The results on the real test split are in the [model comparison](../reports/comparison.md) and in [what the models get wrong](../reports/errors.md). `eval --task guidance` is described with the [guidance task](guidance.md), and `ask-eval` with [search](search.md).
+The results on the real test split are in the [model comparison](../reports/comparison.md) and in [what the models get wrong](../reports/errors.md). `eval --task guidance` is described with the [guidance task](guidance.md): its [scores](../reports/comparison-guidance.md) are agreement with labels that a language model made, not a person. And `ask-eval` with [search](search.md).
 
 The code is in `filing_nlp/eval` and `filing_nlp/analysis`. Neither command calls the LLM. The only model they train is the TF-IDF baseline.
 
@@ -58,7 +58,7 @@ A name such as `tfidf-first-200` is the same baseline reading only the first 200
 
 ### The ledger and practice runs
 
-A real run on the test split appends one line per model to `reports/test-evaluations.jsonl`, before any score is written. The line holds the time, model, version, corpus hash, number of filings, git commit and whether there were uncommitted changes. The `eval` reports say how many times each model has been scored. Repeat runs of already scored versions in a separate clone, made to see that the figures come out the same, are not listed. A version that has not been scored before is always recorded.
+A real run on the test split appends one line per model to `reports/test-evaluations.jsonl`, before any score is written. The line holds the time, model, version, corpus hash, number of filings, git commit and whether there were uncommitted changes. The `eval` reports say how many times each model has been scored. Repeat runs of already scored versions in a separate clone, made to see that the figures come out the same, are not listed. A version that has not been scored before is always recorded. `eval --task guidance` records its runs in the same file, with the hash of the labels and the number of releases.
 
 A run is a practice run when every filing in the split is one of those listed in `tests/fixtures/sec/accessions.txt`. Practice runs are not recorded. Their file names contain `-practice`, which git ignores under `reports/`.
 
@@ -114,8 +114,8 @@ No `ft` predictions exist at this point, so the comparison page shows that model
 | `--limit` | none | score only the first N filings of the split | mistakes to list (50 if not given) |
 | `--sample-from` | none | a model in `--models`: score every model on only the filings it has answers for | not an option |
 | `--seed` | 13 | seed for the redraws | accepted, not used |
-| `--task` | `events` | `guidance` scores press releases against labels given by hand | not an option |
-| `--gold` | none | the answers given by hand; needed for `guidance`, not used otherwise | not an option |
+| `--task` | `events` | `guidance` scores press releases against labels that a language model made | not an option |
+| `--labels` | the committed file | labels of the listed test releases, for `guidance`; not used otherwise | not an option |
 | `--mode`, `--max-calls` | | accepted, not used (`--mode live` still asks for `--max-calls`) | not options |
 | `--device` | | accepted, not used | accepted, not used |
 
@@ -134,6 +134,7 @@ Both commands read the corpus, `preds/<name>.parquet` and `preds/<name>.threshol
 | `errors` | `errors-<name>.json` and `errors-<name>.md` |
 | `analysis.sections` | `label-checks.json` |
 | `analysis.versions` | `long-filings.json` |
+| `eval --task guidance` | `eval-guidance-<name>.json`, `guidance-labels.json`, `comparison-guidance.md` |
 
 File names gain `-train` or `-validation`, then `-practice`, then, for `eval`, `-first-N` or `-sample-N` as they apply.
 

@@ -212,6 +212,21 @@ Limits:
 - No score says whether the answers are right.
 - Every set question has an answer in the filings. What happens when there is none is not measured.
 
+## Guidance in press releases
+
+<!-- from-reports:guidance 6ec5b1f5fd2c 69f1bcf120bf -->
+Does a press release raise, lower or keep the company's own forecast? **The labels that answers are scored by were made by a language model, not a person.** A score is agreement with a language model's labels. It does not show how often a person would agree.
+
+Two language models each labelled all 300 test releases, neither seeing the other's answer. They gave the same label for 286 of them (95.3%); Cohen's kappa between them is 0.939 (0.906 to 0.969). The first of the two read the other 14 again and settled them, judging its own answers. Both have the same maker, so their agreement does not show that the labels are right. No person has checked them.
+
+| Baseline | Same label as a language model | Kappa | Macro F1 |
+| --- | --- | --- | --- |
+| most-common, one fixed answer | 0.300 (0.247 to 0.353) | 0.000 (0.000 to 0.000) | 0.092 (0.079 to 0.104) |
+| keyword rule | 0.633 (0.577 to 0.687) | 0.508 (0.431 to 0.578) | 0.523 (0.478 to 0.566) |
+
+Brackets are 95% intervals. Only these two simple baselines are scored; no guidance model has been trained. Only 13 releases are labelled as lowering a forecast, so that label's score is rough. [How the task works](docs/guidance.md) and [the full comparison](reports/comparison-guidance.md).
+<!-- /from-reports -->
+
 ## Install and check
 
 You need git, [uv](https://docs.astral.sh/uv/) and an Apple-silicon Mac or Linux; the lock file covers no other system. uv fetches Python 3.12 if it is missing.
@@ -277,5 +292,5 @@ A `.env` file is not read without `--env-file`. A variable already set in your s
 
 - [How it fits together](docs/architecture.md)
 - [Building the corpus](docs/corpus.md), [the models](docs/models.md), [evaluation](docs/evaluation.md), [serving](docs/serving.md)
-- [Search and questions](docs/search.md), and [a second task on guidance in press releases](docs/guidance.md), which has no results yet
+- [Search and questions](docs/search.md), and [a second task on guidance in press releases](docs/guidance.md)
 - Licence: [MIT](LICENSE)

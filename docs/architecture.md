@@ -8,7 +8,7 @@ Three models answer the same question on the same test set:
 2. **The LLM baseline**: a large language model asked once per filing, with no training.
 3. **A small encoder fine-tuned on a laptop.**
 
-The scores are in the [model comparison](../reports/comparison.md). A second, smaller task reads press releases: does the company raise, lower or keep its forecast? It has [its own page](guidance.md).
+The scores are in the [model comparison](../reports/comparison.md). A second, smaller task reads press releases: does the company raise, lower or keep its forecast? Its scores are agreement with labels that a language model made, not a person. It has [its own page](guidance.md).
 
 This page describes the design.
 
@@ -41,10 +41,10 @@ The models never talk to the evaluation directly. Each writes a predictions file
 | `filing_nlp/sec` | Client for SEC EDGAR: rate limit, retries, a write-once cache with a manifest, and an offline mode for tests |
 | `filing_nlp/corpus` | HTML to plain text, leakage removal, labels from EDGAR's item list, splits, `corpus.parquet`, and the press releases for the guidance task |
 | `filing_nlp/models` | The TF-IDF baseline, the LLM baseline's classifier, fine-tuning, prediction, ONNX export, long documents |
-| `filing_nlp/llm` | One provider interface to the language model, with live, recorded and mock versions, and the silver labels for the guidance task |
+| `filing_nlp/llm` | One provider interface to the language model, with live, recorded and mock versions, and the language model's labels for the guidance task |
 | `filing_nlp/eval` | Decision thresholds, metrics with confidence intervals, model comparison, scores for the guidance task and for search |
 | `filing_nlp/analysis` | The most confident mistakes, which labels get confused, and labels compared with the headings in the documents |
-| `filing_nlp/labeling` | A tool for labelling the guidance task by hand |
+| `filing_nlp/labeling` | For the guidance task: the list of test releases, their labels from a language model, and a tool for labelling them yourself |
 | `filing_nlp/serve`, `demo` | An HTTP API (FastAPI) and a small web page (Streamlit) |
 | `filing_nlp/index`, `filing_nlp/retrieval` | Search over the filings, answering with quotes that are checked against the source |
 | `filing_nlp/bench.py`, `cost.py` | Latency and throughput, and cost per 1,000 documents |
