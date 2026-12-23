@@ -1,0 +1,75 @@
+{
+  "labelled_by": "language model",
+  "labels_sha256": "83b90ff3ae946821946dd0b560c70825d8f26d3f8ab76e0ceb9f81ca6c37615b",
+  "releases": 300,
+  "same_label": {
+    "value": 0.9533333333333334,
+    "low": 0.9299166666666667,
+    "high": 0.9766666666666667
+  },
+  "kappa": {
+    "value": 0.9385524717999737,
+    "low": 0.9059711351148361,
+    "high": 0.9691108897363594
+  },
+  "unreadable": {
+    "first": 0,
+    "second": 0
+  },
+  "settled": 14,
+  "settled_as": {
+    "first": 12,
+    "second": 2,
+    "neither": 0
+  },
+  "table": {
+    "raised": {
+      "raised": 70,
+      "lowered": 0,
+      "maintained": 7,
+      "initiated": 2,
+      "none": 0,
+      "no readable answer": 0
+    },
+    "lowered": {
+      "raised": 0,
+      "lowered": 10,
+      "maintained": 2,
+      "initiated": 1,
+      "none": 0,
+      "no readable answer": 0
+    },
+    "maintained": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 46,
+      "initiated": 0,
+      "none": 0,
+      "no readable answer": 0
+    },
+    "initiated": {
+      "raised": 0,
+      "lowered": 1,
+      "maintained": 0,
+      "initiated": 88,
+      "none": 1,
+      "no readable answer": 0
+    },
+    "none": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 0,
+      "none": 72,
+      "no readable answer": 0
+    },
+    "no readable answer": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 0,
+      "none": 0,
+      "no readable answer": 0
+    }
+  }
+}

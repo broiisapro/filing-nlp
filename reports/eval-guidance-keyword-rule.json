@@ -1,0 +1,125 @@
+{
+  "task": "guidance",
+  "model": "keyword-rule",
+  "model_version": "rule-fff5a877a73f",
+  "releases": 300,
+  "drawn": 300,
+  "practice": false,
+  "labelled_by": "language model",
+  "labels_sha256": "83b90ff3ae946821946dd0b560c70825d8f26d3f8ab76e0ceb9f81ca6c37615b",
+  "time": "2026-12-23T16:37:42+00:00",
+  "commit": "cc76c2bd2b81614d83147c9da41c1f940ba0e3b1",
+  "uncommitted_changes": false,
+  "test_runs": 1,
+  "bootstrap": {
+    "samples": 1000,
+    "seed": 13,
+    "level": 0.95
+  },
+  "abstained": 0,
+  "documents": 300,
+  "accuracy": {
+    "value": 0.6333333333333333,
+    "low": 0.5766666666666667,
+    "high": 0.6866666666666666
+  },
+  "macro_f1": {
+    "value": 0.5227805346377326,
+    "low": 0.47836293924252343,
+    "high": 0.56554912901263
+  },
+  "kappa": {
+    "value": 0.5076096687555953,
+    "low": 0.43100297917011293,
+    "high": 0.5780240861041437
+  },
+  "per_label": {
+    "raised": {
+      "precision": 0.9814814814814815,
+      "recall": 0.6883116883116883,
+      "f1": 0.8091603053435115,
+      "support": 77,
+      "true_positives": 53,
+      "false_positives": 1,
+      "false_negatives": 24
+    },
+    "lowered": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 13,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 13
+    },
+    "maintained": {
+      "precision": 0.8214285714285714,
+      "recall": 0.4791666666666667,
+      "f1": 0.6052631578947368,
+      "support": 48,
+      "true_positives": 23,
+      "false_positives": 5,
+      "false_negatives": 25
+    },
+    "initiated": {
+      "precision": 0.5252525252525253,
+      "recall": 0.5777777777777777,
+      "f1": 0.5502645502645502,
+      "support": 90,
+      "true_positives": 52,
+      "false_positives": 47,
+      "false_negatives": 38
+    },
+    "none": {
+      "precision": 0.5210084033613446,
+      "recall": 0.8611111111111112,
+      "f1": 0.6492146596858639,
+      "support": 72,
+      "true_positives": 62,
+      "false_positives": 57,
+      "false_negatives": 10
+    }
+  },
+  "table": {
+    "raised": {
+      "raised": 53,
+      "lowered": 0,
+      "maintained": 2,
+      "initiated": 16,
+      "none": 6,
+      "no answer": 0
+    },
+    "lowered": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 3,
+      "initiated": 6,
+      "none": 4,
+      "no answer": 0
+    },
+    "maintained": {
+      "raised": 1,
+      "lowered": 0,
+      "maintained": 23,
+      "initiated": 15,
+      "none": 9,
+      "no answer": 0
+    },
+    "initiated": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 52,
+      "none": 38,
+      "no answer": 0
+    },
+    "none": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 10,
+      "none": 62,
+      "no answer": 0
+    }
+  }
+}

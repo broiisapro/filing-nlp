@@ -126,9 +126,8 @@ def test_training_leaves_out_exactly_the_listed_releases() -> None:
     left_out = ROOT / config["test_releases"]
     listed = release_list.read_sample(ROOT / "data" / "labels" / release_list.LIST_NAME)
     assert release_list.read_sample(left_out) == listed
-    labels = ROOT / "data" / "labels" / FILE_NAME
-    if labels.exists():
-        assert len(read_model_labels(listed, labels)) == 300
+    labels = read_model_labels(listed, ROOT / "data" / "labels" / FILE_NAME)
+    assert (len(labels), sum(entry.settled for entry in labels)) == (300, 14)
 
 
 def test_every_answer_says_that_a_person_gave_it(data: Path, out: Path, typed: Typed) -> None:

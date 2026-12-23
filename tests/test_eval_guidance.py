@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +13,9 @@ from sklearn.metrics import cohen_kappa_score, f1_score
 from test_labeling import press_releases
 
 from filing_nlp.cli import main
-from filing_nlp.eval import keyword_rule, ledger
+from filing_nlp.eval import guidance, keyword_rule, ledger
 from filing_nlp.eval.agreement import NO_ANSWER, agreement
+from filing_nlp.eval.metrics import BOOTSTRAP_SEED
 from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS
 from filing_nlp.labeling.model_labels import FILE_NAME, read_model_labels
@@ -300,7 +302,7 @@ def test_the_page_says_that_a_language_model_made_the_labels(tmp_path: Path) -> 
     top = page[: page.index("| Model |")]
     assert "A language model made these labels, not a person." in top
     assert "Same label as a language model" in page
-    assert "No person has checked the labels." in page
+    assert "No person has checked them." in page
     for wrong in ("gold", "human", "by hand", "one person's reading"):
         assert wrong not in page.lower()
 
@@ -326,7 +328,10 @@ def test_agreement_of_the_two_passes(tmp_path: Path) -> None:
     assert found["kappa"]["value"] == pytest.approx(cohen_kappa_score(first, second))
     page = (tmp_path / "out" / "comparison-guidance.md").read_text()
     assert "the same label for 3 of 7 releases (42.9%)" in page
-    assert "4 releases were settled" in page
+    assert "4 releases were settled: 1 as the first pass had it, 2 as the second" in page
+    assert "it was judging its own answers" in page
+    assert "Both models come from the same maker" in page
+    assert "`lowered` has only 1 of the 7 releases" in page
 
 
 @pytest.mark.parametrize(
@@ -398,3 +403,27 @@ def test_the_committed_labels_are_the_default(
     command = ["eval", "--task", "guidance", "--models", "most-common", "--out"]
     assert main([*command, str(tmp_path / "out")]) == 0
     assert report(tmp_path, "most-common")["labelled_by"] == "language model"
+
+
+def rounded(scores: Any) -> Any:
+    """The last digits may differ from one computer to another."""
+    return json.loads(json.dumps(scores), parse_float=lambda digits: round(float(digits), 9))
+
+
+def test_the_committed_report_comes_from_the_committed_files() -> None:
+    """The scores are worked out again from the labels, and the page from the scores."""
+    reports = Path(__file__).resolve().parents[1] / "reports"
+    given = guidance.read_given(keyword_rule.FOLDER / FILE_NAME, None)
+    models = [guidance.most_common(given), guidance.by_keywords(given.accessions)]
+    written = {}
+    for model in models:
+        path = reports / f"eval-guidance-{model.name}.json"
+        written[model.name] = saved = json.loads(path.read_text())
+        assert (saved["model_version"], saved["labels_sha256"]) == (model.version, given.sha256)
+        scores = asdict(agreement(given.labels, model.answers, KEYS))
+        assert rounded({name: saved[name] for name in scores}) == rounded(scores)
+    made = json.loads((reports / "guidance-labels.json").read_text())
+    again = guidance.passes(given.made, BOOTSTRAP_SEED)
+    assert rounded({name: made[name] for name in again}) == rounded(again)
+    page = (reports / "comparison-guidance.md").read_text()
+    assert page == guidance.render(written, made)
