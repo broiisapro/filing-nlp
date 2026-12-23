@@ -39,6 +39,7 @@ NOT_FIGURES = ("8-K/A", "8-K", "Python 3.12", "F1")
 NOT_MEASURED = "not measured yet"
 VARIANTS = "reports/variants/comparison.md"
 INT8_SCORES = "reports/variants/eval-ft-onnx.json"
+SEARCH = "reports/search.md"
 TARGET_MS = 50
 MODELS = {
     "tfidf": "TF-IDF baseline",
@@ -386,6 +387,31 @@ def variants() -> str:
     )
 
 
+def search() -> str:
+    """How often the search finds the expected filing, from `reports/search.md`."""
+    report = read(SEARCH)
+    (rows,) = tables(report)[:1]
+    years = found(r"The expected filings are from (\d{4}) to (\d{4})\.", report, SEARCH)
+    unseen_wrong = found(r"up to (\d+%) of such questions could still go wrong", report, SEARCH)[1]
+    searched = found(r"^([\d,]+) filings searched, corpus `\w+`, model `([^`]+)`", report, SEARCH)
+    total = rows[0]["Number"]
+    if not rows[1]["Recall@5"].startswith("1.000 "):
+        sys.exit(f"{SEARCH}: a named company is now missed. Rewrite search() in this script.")
+    return (
+        f"The score is for finding the filing: {total} questions, written from filings before any "
+        f"search was run, over {searched[1]} filings. The expected filings are from {years[1]} to "
+        f"{years[2]}. Recall@5 is the share of the expected filings among the first five found. "
+        "Brackets are 95% intervals.\n\n"
+        + table(
+            ["Questions", "Number", "Recall@5"],
+            [[row["Questions"], row["Number"], row["Recall@5"]] for row in rows],
+        )
+        + "\nWhere the company is named nothing was missed, but with so few questions up to "
+        f"{unseen_wrong} of such questions could still go wrong, which the interval cannot show. "
+        f"The passages are compared with `{searched[2]}`, which runs on this computer.\n"
+    )
+
+
 def llm_run() -> str:
     return read("reports/about-llm.md")
 
@@ -500,6 +526,7 @@ BLOCKS = {
     "unseen": unseen,
     "speed": speed,
     "variants": variants,
+    "search": search,
     "llm-run": llm_run,
     "errors": errors,
     "data": data,
@@ -530,6 +557,7 @@ SOURCES = {
         "benchmarks/onnx.md",
     ],
     "llm-run": [ABOUT_LLM],
+    "search": [SEARCH],
     "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],
     "data": [
         COMPARISON,

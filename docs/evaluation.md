@@ -74,6 +74,8 @@ A mistake is one label of one filing, either added or missed. Confidence is the 
 
 `python -m filing_nlp.analysis.sections` compares the labels with the item headings printed in the filings. It counts how many labels have no heading, only a reference to another item, or a section in the part of a long filing that the encoder skips. It needs the downloaded filings, a model folder and predictions.
 
+`python -m filing_nlp.analysis.versions` compares versions of the encoder filing by filing: how many filings get other labels than the main model gives them, and which labels are missed or wrongly added, apart for long filings. It reads finished predictions and records nothing in the ledger. It refuses a model that `eval` has not scored on that split.
+
 ## Why
 
 - **Validation-only thresholds.** Tuning on test filings would flatter the test score. Probabilities on training filings are too confident.
@@ -131,6 +133,7 @@ Both commands read the corpus, `preds/<name>.parquet` and `preds/<name>.threshol
 | both | `preds/tfidf.parquet` and its thresholds, when `tfidf` is named |
 | `errors` | `errors-<name>.json` and `errors-<name>.md` |
 | `analysis.sections` | `label-checks.json` |
+| `analysis.versions` | `long-filings.json` |
 
 File names gain `-train` or `-validation`, then `-practice`, then, for `eval`, `-first-N` or `-sample-N` as they apply.
 

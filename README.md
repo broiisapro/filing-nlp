@@ -79,7 +79,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ### Two other versions of the encoder
 
-<!-- from-reports:variants f42dca34d3d8 487b4a854c55 -->
+<!-- from-reports:variants bdf6b8f664c2 487b4a854c55 -->
 **Neither replaces the main model.** Each was judged on the validation filings first, and the test split was scored afterwards. Test split, 5,782 filings, 95% intervals:
 
 | Version | Macro F1 | Micro F1 |
@@ -186,6 +186,28 @@ The intervals for macro and micro F1 are in [Results](#results). Single labels h
 - A text that appeared in an earlier split is dropped from the later one.
 - The baseline is also run on only the start of each filing, to catch a heading that was left behind.
 - Thresholds and settings are chosen on validation. Each test scoring is logged in [a record](reports/test-evaluations.jsonl).
+
+## Search with checked quotes
+
+`ask` finds the filings that answer a question and shows their own words. A language model can write the answer from them. It is shown only if every quote in it is word for word in the passage it names. The repository holds saved answers to the set questions, so with the real corpus and its index those replay without a key. [Search and questions](docs/search.md) has the commands.
+
+<!-- from-reports:search 83777dc7fdd1 35cf2a94b9cb -->
+The score is for finding the filing: 50 questions, written from filings before any search was run, over 20,827 filings. The expected filings are from 2019 to 2023. Recall@5 is the share of the expected filings among the first five found. Brackets are 95% intervals.
+
+| Questions | Number | Recall@5 |
+| --- | --- | --- |
+| All questions | 50 | 0.890 (0.810 to 0.960) |
+| Company named in the question | 25 | 1.000 (1.000 to 1.000) |
+| Company not named | 25 | 0.780 (0.620 to 0.920) |
+
+Where the company is named nothing was missed, but with so few questions up to 14% of such questions could still go wrong, which the interval cannot show. The passages are compared with `BAAI/bge-small-en-v1.5`, which runs on this computer.
+<!-- /from-reports -->
+
+Limits:
+
+- The quote check shows that the words are in the filing, not that the answer follows from them.
+- No score says whether the answers are right.
+- Every set question has an answer in the filings. What happens when there is none is not measured.
 
 ## Install and check
 
