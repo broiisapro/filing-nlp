@@ -220,7 +220,7 @@ def target() -> str:
     if int(median) <= TARGET_MS:
         sys.exit("benchmarks/onnx.md: the target is now met. Rewrite target() in this script.")
     return (
-        f"The target of a median under {TARGET_MS} ms on the CPU, for a filing of {tokens} tokens, "
+        f"The target of a median of at most {TARGET_MS} ms on the CPU, for a filing of {tokens} tokens, "
         f"is **not met**: the fine-tuned model takes {median} ms on filings that long "
         "([measured separately](benchmarks/onnx.md))."
     )
