@@ -40,6 +40,7 @@ NOT_MEASURED = "not measured yet"
 VARIANTS = "reports/variants/comparison.md"
 INT8_SCORES = "reports/variants/eval-ft-onnx.json"
 SEARCH = "reports/search.md"
+RETRAINING = "docs/models.md"
 TARGET_MS = 50
 MODELS = {
     "tfidf": "TF-IDF baseline",
@@ -412,6 +413,23 @@ def search() -> str:
     )
 
 
+def retraining() -> str:
+    """What the same training gave when it was run again."""
+    again = found(r"reached a validation macro-F1 of (0\.\d+)\.", read(RETRAINING), RETRAINING)[1]
+    published = found(
+        r"^\| \*\*1e-4\*\* \| \*\*(0\.\d+)\*\* \|",
+        read("benchmarks/real-run.md"),
+        "benchmarks/real-run.md",
+    )[1]
+    first, second = f"{float(published):.3f}", f"{float(again):.3f}"
+    if first == second:
+        sys.exit(f"{RETRAINING}: a repeat now gives the same score. Rewrite retraining().")
+    return (
+        "- Retraining does not reproduce the published model exactly: a repeat of the same training "
+        f"on the same Mac gave {second} macro-F1 on validation, and the published model has {first}.\n"
+    )
+
+
 def llm_run() -> str:
     return read("reports/about-llm.md")
 
@@ -527,6 +545,7 @@ BLOCKS = {
     "speed": speed,
     "variants": variants,
     "search": search,
+    "retraining": retraining,
     "llm-run": llm_run,
     "errors": errors,
     "data": data,
@@ -558,6 +577,7 @@ SOURCES = {
     ],
     "llm-run": [ABOUT_LLM],
     "search": [SEARCH],
+    "retraining": [RETRAINING, "benchmarks/real-run.md"],
     "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],
     "data": [
         COMPARISON,
