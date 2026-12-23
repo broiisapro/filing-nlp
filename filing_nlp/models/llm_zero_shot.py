@@ -22,7 +22,7 @@ from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import polars as pl
 import yaml
@@ -49,6 +49,9 @@ from filing_nlp.llm.recordings import (
     Recordings,
     RecordingWriter,
 )
+
+if TYPE_CHECKING:
+    from filing_nlp.llm import silver
 
 MODEL_NAME = "llm"
 PROMPT_PATH = Path(__file__).resolve().parents[2] / "configs" / "prompts" / "events.yaml"
@@ -164,14 +167,14 @@ def parse_answer(text: str) -> set[str] | None:
 
 
 @dataclass(frozen=True)
-class _Filing:
+class Filing:
     accession: str
     split: str
     messages: list[Message]
     cut: bool
 
 
-def _one_model(models: set[str]) -> None:
+def one_model(models: set[str]) -> None:
     if len(models) > 1:
         raise Stop(
             f"the recordings hold answers from more than one model ({', '.join(sorted(models))}); "
@@ -179,7 +182,7 @@ def _one_model(models: set[str]) -> None:
         )
 
 
-def _replay(recordings: Recordings, filing: _Filing) -> Completion:
+def replay(recordings: Recordings, filing: Filing) -> Completion:
     return recordings.provider(filing.accession).complete(filing.messages, RESPONSE_FORMAT)
 
 
@@ -188,7 +191,7 @@ def _paid(recordings: Recordings) -> dict[str, Record]:
     return {key: record for key, record in recordings.records.items() if not record.made_up}
 
 
-def _unanswered(filings: list[_Filing], answered: int) -> str:
+def unanswered(filings: list[Filing], answered: int) -> str:
     return f"{len(filings) - answered} of {len(filings)} filings still have no answer"
 
 
@@ -203,18 +206,20 @@ class _Run:
 
     def __init__(
         self,
-        prompt: Prompt,
+        prompt: "Prompt | silver.Prompt",
         provider: LLMProvider,
         writer: RecordingWriter,
         models: set[str],
+        readable: Callable[[str], bool],
         at_once: int = 1,
     ) -> None:
         self.prompt = prompt
+        self.readable = readable
         self.provider = provider
         self.writer = writer
         self.models = models
         self.at_once = at_once
-        self.waiting: list[_Filing] = []  # refused, not yet saved
+        self.waiting: list[Filing] = []  # refused, not yet saved
         self.refused = self.failed = self.answered = self.unreadable = 0
         self.failed_in_a_row = self.asked = 0
         self.stopping = False
@@ -252,21 +257,21 @@ class _Run:
                 f"the server refused {len(self.waiting)} filings and then a trial request: {error}"
             ) from None
         self._accepted(completion)
-        _one_model(self.models)
+        one_model(self.models)
 
-    def _save(self, filing: _Filing, completion: Completion) -> None:
+    def _save(self, filing: Filing, completion: Completion) -> None:
         self.writer.add(filing.accession, filing.messages, RESPONSE_FORMAT, completion)
         self._accepted(completion)
-        _one_model(self.models)
+        one_model(self.models)
         self.answered += 1
-        self.unreadable += parse_answer(completion.text) is None
+        self.unreadable += not self.readable(completion.text)
         if self.answered == CHECK_AFTER and self.unreadable > CHECK_AFTER // 2:
             raise Stop(
                 f"{self.unreadable} of the first {self.answered} answers could not be read; "
                 "look at the recordings before paying for more"
             )
 
-    def _take(self, filing: _Filing, future: "Future[Completion]", total: int) -> None:
+    def _take(self, filing: Filing, future: "Future[Completion]", total: int) -> None:
         self.asked += 1
         try:
             completion = self._result(future.result)
@@ -289,7 +294,7 @@ class _Run:
         if self.asked % 100 == 0:
             print(f"{self.asked} of {total} asked", file=sys.stderr)
 
-    def ask_all(self, filings: list[_Filing]) -> None:
+    def ask_all(self, filings: list[Filing]) -> None:
         """Ask about each filing, `at_once` at a time.
 
         Once the run has to stop, no further call is started, but those under way are
@@ -298,7 +303,7 @@ class _Run:
         remaining = iter(filings)
         stop: Stop | None = None
         with ThreadPoolExecutor(self.at_once) as pool:
-            running: dict[Future[Completion], _Filing] = {}
+            running: dict[Future[Completion], Filing] = {}
             while True:
                 while not self.stopping and len(running) < self.at_once:
                     if (filing := next(remaining, None)) is None:
@@ -325,16 +330,22 @@ class _Run:
             )
 
 
-def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) -> tuple[int, int]:
+def live(
+    filings: list[Filing],
+    folder: Path,
+    prompt: "Prompt | silver.Prompt",
+    max_calls: int,
+    readable: Callable[[str], bool],
+) -> tuple[int, int]:
     """Fill in the missing recordings. Returns the calls made and the filings refused."""
     recordings = Recordings.load(folder, prompt.hash)
     paid = _paid(recordings)
     for filing in filings:
         if filing.accession in paid:
-            _replay(recordings, filing)  # changed text stops the run before any call
+            replay(recordings, filing)  # changed text stops the run before any call
     todo = [filing for filing in filings if filing.accession not in paid]
     models = {record.model for record in paid.values()}
-    _one_model(models)
+    one_model(models)
     if not todo:
         return 0, 0
 
@@ -350,22 +361,23 @@ def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) 
         provider = LiveProvider(settings, max_calls=max_calls, extra_body=prompt.request)
         at_once = 1
     try:
-        live = _Run(prompt, provider, RecordingWriter(folder, prompt.hash), models, at_once)
-        live.ask_all(todo)
+        writer = RecordingWriter(folder, prompt.hash)
+        run_ = _Run(prompt, provider, writer, models, readable, at_once)
+        run_.ask_all(todo)
     except Stop as error:
         answered = _paid(Recordings.load(folder, prompt.hash))
         done = sum(filing.accession in answered for filing in filings)
         sent = f"{provider.calls} requests sent"
-        raise Stop(f"{error}\n{_unanswered(filings, done)}\n{sent}") from None
+        raise Stop(f"{error}\n{unanswered(filings, done)}\n{sent}") from None
     finally:
         provider.close()
     if isinstance(provider, CommandProvider) and provider.calls:
         print(f"{provider.seconds / provider.calls:.1f} s for each call", file=sys.stderr)
-    return provider.calls, live.refused
+    return provider.calls, run_.refused
 
 
 def _predictions(
-    filings: list[_Filing], replies: list[str], version: str
+    filings: list[Filing], replies: list[str], version: str
 ) -> tuple[pl.DataFrame, int]:
     answers = [parse_answer(reply) for reply in replies]
     df = pl.DataFrame(
@@ -384,7 +396,7 @@ def _predictions(
     return df, sum(labels is None for labels in answers)
 
 
-def _version(kind: str, *parts: str) -> str:
+def version_name(kind: str, *parts: str) -> str:
     return f"{kind}-{hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]}"
 
 
@@ -426,7 +438,7 @@ def _compare(sample: pl.DataFrame, split: pl.DataFrame, name: str, seed: int) ->
 
 def _read_filings(
     args: argparse.Namespace, prompt: Prompt, say: Callable[[str], None]
-) -> list[_Filing]:
+) -> list[Filing]:
     corpus = schemas.read_corpus(args.corpus).filter(pl.col("split") == args.split)
     if corpus.is_empty():
         raise Stop(f"no filings in split {args.split!r} of {args.corpus}")
@@ -436,7 +448,7 @@ def _read_filings(
         say(_compare(sample, corpus, args.split, seed))
         corpus = sample
     return [
-        _Filing(row["accession"], row["split"], *prompt.messages(row["text"]))
+        Filing(row["accession"], row["split"], *prompt.messages(row["text"]))
         for row in corpus.iter_rows(named=True)
     ]
 
@@ -449,25 +461,31 @@ def _run(args: argparse.Namespace, say: Callable[[str], None]) -> None:
     if args.mode == "mock":
         mock = MockProvider(MOCK_REPLY)
         replies = [mock.complete(filing.messages, RESPONSE_FORMAT).text for filing in filings]
-        version = _version("llm-mock", prompt.hash)
+        version = version_name("llm-mock", prompt.hash)
         say("Mock mode: these answers come from no model.")
         sent = sum(len(message["content"]) for filing in filings for message in filing.messages)
         say(f"A live run over these filings makes {len(filings):,} calls with {sent:,} characters")
     else:
         if args.mode == "live":
-            calls, refused = _live(filings, folder, prompt, args.max_calls)
+            calls, refused = live(
+                filings,
+                folder,
+                prompt,
+                args.max_calls,
+                readable=lambda reply: parse_answer(reply) is not None,
+            )
             say(f"{calls} requests sent, {refused} refused by the server")
         recordings = Recordings.load(folder, prompt.hash)
         missing = sum(filing.accession not in recordings for filing in filings)
         if missing:
-            raise Stop(f"{_unanswered(filings, len(filings) - missing)} in {folder}")
-        replies = [_replay(recordings, filing).text for filing in filings]
+            raise Stop(f"{unanswered(filings, len(filings) - missing)} in {folder}")
+        replies = [replay(recordings, filing).text for filing in filings]
         used = [recordings.records[filing.accession] for filing in filings]
         models = {record.model for record in used}
-        _one_model(models)
+        one_model(models)
         made_up = sum(record.made_up for record in used)
         kind = "llm-made-up" if made_up else "llm"
-        version = _version(kind, *sorted(models), prompt.hash)
+        version = version_name(kind, *sorted(models), prompt.hash)
         if made_up:
             say(f"Warning: {made_up} answers are made up. These are not results.")
 
@@ -482,14 +500,16 @@ def _run(args: argparse.Namespace, say: Callable[[str], None]) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    if args.task != "events":
-        print(f"predict-llm --task {args.task} is not available yet", file=sys.stderr)
-        return 2
+    from filing_nlp.llm import silver  # it builds on this module
+
     if args.mode == "live" and args.max_calls is None:
         print("predict-llm --mode live needs --max-calls", file=sys.stderr)
         return 2
     try:
-        _run(args, print)
+        if args.task == "guidance":
+            silver.run_silver(args, print)
+        else:
+            _run(args, print)
     except (
         Stop,
         OSError,

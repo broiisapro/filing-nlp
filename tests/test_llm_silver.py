@@ -1,0 +1,315 @@
+"""`predict-llm --task guidance`: the silver labels. Nothing here calls a real model."""
+
+import json
+import threading
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import polars as pl
+import pytest
+from test_llm_provider import FakeServer, Reply, answer
+
+from filing_nlp import cli
+from filing_nlp.corpus import guidance
+from filing_nlp.llm import silver
+from filing_nlp.llm.recordings import read_folder
+
+PLACEHOLDER = "placeholder-for-the-key"
+
+
+@pytest.fixture(autouse=True)
+def no_settings_from_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_EXTRA_HEADERS", "LLM_COMMAND"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
+    fake = FakeServer()
+    thread = threading.Thread(target=fake.server.serve_forever, args=(0.02,), daemon=True)
+    thread.start()
+    monkeypatch.setenv("LLM_BASE_URL", fake.url)
+    monkeypatch.setenv("LLM_MODEL", "fake-model")
+    monkeypatch.setenv("LLM_API_KEY", PLACEHOLDER)
+    yield fake
+    fake.server.shutdown()
+    fake.server.server_close()
+
+
+def says(label: str) -> Reply:
+    return Reply(body=answer(content=json.dumps({"label": label})))
+
+
+def releases(path: Path, years: list[int], companies: int = 3) -> Path:
+    """One release for each entry of `years`, split as the corpus splits by year."""
+    rows = [
+        {
+            "accession": f"0000001001-{year % 100:02d}-{n:06d}",
+            "cik": 1001 + n % companies,
+            "company": "Example Company",
+            "acceptance_ts": datetime(year, 3, 1 + n % 27, tzinfo=UTC),
+            "url": f"https://www.sec.gov/Archives/release-{n}.htm",
+            "text": f"Example Company reports results for the year. Release number {n}. " * 5,
+            "split": "test" if year >= 2024 else "validation" if year == 2023 else "train",
+            "heldout_company": False,
+        }
+        for n, year in enumerate(years)
+    ]
+    guidance.write_releases(pl.DataFrame(rows, schema=guidance.COLUMNS), path)
+    return path
+
+
+YEARS = [2019] * 12 + [2023] * 4 + [2024] * 6 + [2025] * 2
+
+
+@pytest.fixture
+def source(tmp_path: Path) -> Path:
+    return releases(tmp_path / "guidance.parquet", YEARS)
+
+
+def label(tmp_path: Path, source: Path, mode: str, *extra: str) -> int:
+    return cli.main(
+        [
+            "predict-llm",
+            "--task",
+            "guidance",
+            "--corpus",
+            str(source),
+            "--out",
+            str(tmp_path / "silver.parquet"),
+            "--recordings",
+            str(tmp_path / "recordings"),
+            "--mode",
+            mode,
+            *([] if "--split" in extra else ["--split", "train"]),
+            *extra,
+        ]
+    )
+
+
+def written(tmp_path: Path) -> pl.DataFrame:
+    return pl.read_parquet(tmp_path / "silver.parquet")
+
+
+@pytest.mark.parametrize("size", [1, 5, 16, 1000])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_no_release_that_could_be_drawn_for_the_gold_set_is_sampled(
+    source: Path, size: int, seed: int
+) -> None:
+    sample = silver.silver_sample(guidance.read_releases(source), size, seed)
+
+    assert sample.height == min(size, 16)
+    assert set(sample["split"]) <= {"train", "validation"}
+    assert sample["acceptance_ts"].dt.year().max() < 2024
+
+
+def test_a_late_release_marked_as_training_is_left_out_too(source: Path) -> None:
+    mislabelled = guidance.read_releases(source).with_columns(split=pl.lit("train"))
+
+    sample = silver.silver_sample(mislabelled, 100, 0)
+
+    assert sample.height == 16
+    assert sample["acceptance_ts"].dt.year().max() == 2023
+
+
+def test_the_sample_is_spread_over_the_splits_and_repeats(tmp_path: Path) -> None:
+    frame = guidance.read_releases(releases(tmp_path / "many.parquet", [2020] * 60 + [2023] * 20))
+
+    sample = silver.silver_sample(frame, 20, 3)
+
+    assert dict(sample["split"].value_counts().iter_rows()) == {"train": 15, "validation": 5}
+    assert sample.equals(silver.silver_sample(frame, 20, 3))
+    assert not sample.equals(silver.silver_sample(frame, 20, 4))
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ('{"label": "raised"}', "raised"),
+        ('```json\n{"label": " Lowered "}\n```', "lowered"),
+        ('{"label": "none", "why": "no outlook"}', "none"),
+        ('{"label": "up"}', None),
+        ('{"labels": ["raised"]}', None),
+        ("raised", None),
+        ("", None),
+    ],
+)
+def test_reading_a_label(reply: str, expected: str | None) -> None:
+    assert silver.parse_label(reply) == expected
+
+
+def test_the_prompt_names_every_label_and_carries_the_release() -> None:
+    prompt = silver.load_prompt()
+
+    messages, cut = prompt.messages("We now expect more revenue.")
+
+    assert not cut
+    assert all(f"\n{name}: " in messages[0]["content"] for name in silver.LABELS)
+    assert "We now expect more revenue." in messages[1]["content"]
+
+
+def test_a_long_release_keeps_its_start_and_its_outlook() -> None:
+    filler = "Net sales by segment were as shown in the table.\n" * 2000
+    outlook = "Full-year outlook: we are raising our guidance to 5 dollars.\n"
+    text = f"Headline of the release.\n{filler}{outlook}{filler}"
+    prompt = silver.load_prompt()
+
+    messages, cut = prompt.messages(text)
+    sent = messages[1]["content"]
+
+    assert cut
+    assert "Headline of the release." in sent
+    assert "raising our guidance" in sent
+    assert silver.count_pieces(sent) <= prompt.max_pieces + 50
+
+
+def test_mock_runs_the_whole_line(
+    tmp_path: Path, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert label(tmp_path, source, "mock", "--limit", "8") == 0
+
+    out = written(tmp_path)
+    assert out.columns == ["accession", "model", "model_version", "split", "label"]
+    assert set(out["model"]) == {"llm-silver"}
+    assert out.height == 8
+    assert set(out["label"]) == {"none"}
+    assert out["model_version"][0].startswith("llm-mock-")
+    assert "8 calls" in capsys.readouterr().out
+
+
+def test_without_a_limit_up_to_three_thousand_are_taken(tmp_path: Path, source: Path) -> None:
+    assert label(tmp_path, source, "mock") == 0
+
+    assert written(tmp_path).height == 16
+    assert silver.SAMPLE == 3000
+
+
+def test_live_labels_are_recorded_and_replay_without_a_key(
+    tmp_path: Path, source: Path, server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.replies = [says("raised"), says("maintained"), says("sideways")]
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 0
+
+    live = written(tmp_path)
+    assert live["label"].to_list() == ["raised", "maintained", None]
+    assert len(read_folder(tmp_path / "recordings")[0]) == 3
+    assert server.seen[0].body["thinking"] == {"type": "disabled"}
+    monkeypatch.delenv("LLM_API_KEY")
+    assert label(tmp_path, source, "recorded", "--limit", "3") == 0
+    assert written(tmp_path).equals(live)
+
+
+def test_training_labels_do_not_come_through_a_command(
+    tmp_path: Path,
+    source: Path,
+    server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("LLM_COMMAND", "true {system}")
+
+    assert label(tmp_path, source, "live", "--max-calls", "3") == 1
+
+    assert "LLM_COMMAND" in capsys.readouterr().err
+    assert server.seen == []
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+def test_live_needs_a_limit_and_recorded_needs_answers(
+    tmp_path: Path, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        label(tmp_path, source, "live")
+    assert label(tmp_path, source, "recorded", "--limit", "3") == 1
+    assert "3 of 3" in capsys.readouterr().err
+
+
+def gold_list(
+    path: Path, source: Path, rows: list[int], monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    """A list of hand-labelled releases, as `label-tool` writes it."""
+    accessions = [guidance.read_releases(source)["accession"][row] for row in rows]
+    listed = [{"accession": accession, "text_sha256": "0" * 64} for accession in accessions]
+    path.write_text(json.dumps({"task": "guidance", "seed": 13, "releases": listed}))
+    monkeypatch.setattr(silver, "GOLD_PATH", path)
+    return accessions
+
+
+def test_the_test_split_is_the_hand_labelled_releases(
+    tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = gold_list(tmp_path / "gold.sample.json", source, [20, 16, 23], monkeypatch)
+
+    assert label(tmp_path, source, "mock", "--split", "test") == 0
+
+    out = written(tmp_path)
+    assert out["accession"].to_list() == listed
+    assert set(out["split"]) == {"test"}
+
+
+def test_their_answers_are_kept_apart_from_the_training_labels(
+    tmp_path: Path, source: Path, server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gold_list(tmp_path / "gold.sample.json", source, [20, 16], monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    server.replies = [says("raised"), says("none"), says("lowered")]
+    command = ["predict-llm", "--task", "guidance", "--corpus", str(source), "--mode", "live"]
+
+    assert cli.main([*command, "--out", "gold.parquet", "--max-calls", "2"]) == 0
+    assert (
+        cli.main(
+            [
+                *command,
+                "--out",
+                "train.parquet",
+                "--max-calls",
+                "1",
+                "--split",
+                "train",
+                "--limit",
+                "1",
+            ]
+        )
+        == 0
+    )
+
+    assert len(read_folder(tmp_path / "recordings" / "guidance-gold")[0]) == 2
+    assert len(read_folder(tmp_path / "recordings" / "guidance")[0]) == 1
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        (["--split", "test"], "label-tool"),
+        (["--split", "validation"], "--split train"),
+        (["--split", "test", "--limit", "2"], "--limit"),
+    ],
+)
+def test_what_cannot_be_labelled(
+    tmp_path: Path,
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
+    expected: str,
+) -> None:
+    monkeypatch.setattr(silver, "GOLD_PATH", tmp_path / "not-there.json")
+
+    assert label(tmp_path, source, "mock", *extra) == 1
+    assert expected in capsys.readouterr().err
+
+
+def test_a_listed_release_that_is_not_in_the_file_is_an_error(
+    tmp_path: Path,
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "gold.sample.json"
+    path.write_text('{"releases": [{"accession": "0000000000-24-000000"}]}')
+    monkeypatch.setattr(silver, "GOLD_PATH", path)
+
+    assert label(tmp_path, source, "mock", "--split", "test") == 1
+    assert "1 of the 1" in capsys.readouterr().err

@@ -406,10 +406,6 @@ def test_split_and_limit_choose_the_filings(tmp_path: Path, corpus_path: Path) -
     assert set(found["split"]) == {"validation"}
 
 
-def test_the_guidance_task_is_not_here_yet(tmp_path: Path, corpus: Path) -> None:
-    assert predict(tmp_path, corpus, "mock", "--task", "guidance") == 2
-
-
 def test_a_run_of_unreadable_answers_stops_before_paying_for_more(
     tmp_path: Path, server: FakeServer, capsys: pytest.CaptureFixture[str]
 ) -> None:
