@@ -2,39 +2,54 @@
 
 Only train and validation rows are ever looked at: validation decides when to stop and
 where each label's threshold is.
+
+With `task: guidance` the corpus is the press releases, and their labels come from a file of
+silver labels. No release of the hand-labelled set is ever trained on, whatever that file says.
 """
 
 import argparse
+import hashlib
 import math
 import random
 import re
 import sys
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import numpy as np
 import polars as pl
 import torch
 import transformers
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 from filing_nlp import schemas
+from filing_nlp.corpus.guidance import read_releases
 from filing_nlp.eval import metrics
 from filing_nlp.eval.rows import label_matrix
 from filing_nlp.eval.thresholds import tune_thresholds
+from filing_nlp.labeling import gold
+from filing_nlp.labeling.guidance import LABELS as GUIDANCE_LABELS
+from filing_nlp.llm import silver
 from filing_nlp.models import artifact, predict
+
+# How the version of silver labels looks when a model gave all of them.
+_GIVEN_BY_A_MODEL = re.compile(r"llm-[0-9a-f]{12}")
 
 
 class TrainConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    task: Literal["events", "guidance"] = "events"
     base_model: str  # a name on the Hugging Face hub, or a local folder
     base_revision: str | None = None  # the full commit; required for a hub name
     corpus: str
+    labels: str | None = None  # for guidance: the file with the labels to learn from
+    gold: str | None = None  # for guidance: the list of hand-labelled releases to leave out
     out: str
     device: Literal["mps", "cpu"] | None = None  # None: MPS where there is one
     seed: int = 13
@@ -42,6 +57,10 @@ class TrainConfig(BaseModel):
 
     max_tokens: int = Field(default=512, ge=8)
     tail_tokens: int = Field(default=128, ge=1)
+    # For guidance: the length of the excerpt that is read, in words and punctuation marks,
+    # and how much of it is the start of the release.
+    max_pieces: int = Field(default=800, ge=1)
+    head_pieces: int = Field(default=150, ge=1)
     # bfloat16 only speeds up the training passes: weights, validation and the saved model
     # are always float32. float16 is left out, because it needs loss scaling to be safe.
     precision: Literal["float32", "bfloat16"] = "float32"
@@ -55,6 +74,29 @@ class TrainConfig(BaseModel):
     max_grad_norm: float = Field(default=1.0, gt=0)
     evaluations_per_epoch: int = Field(default=2, ge=1)
     patience: int = Field(default=2, ge=1)  # evaluations without a better score before stopping
+
+    @model_validator(mode="after")
+    def _fits_the_task(self) -> Self:
+        given = [name for name in ("labels", "gold") if getattr(self, name) is not None]
+        if self.task == "events" and given:
+            raise ValueError(f"{' and '.join(given)}: only for the guidance task")
+        if self.task == "guidance" and len(given) < 2:
+            raise ValueError("the guidance task needs labels and gold")
+        if self.head_pieces >= self.max_pieces:
+            raise ValueError("head_pieces must be below max_pieces")
+        return self
+
+
+@dataclass(frozen=True)
+class Examples:
+    """What a run learns from and is checked on: rows with `text`, `split` and the truth."""
+
+    rows: pl.DataFrame
+    keys: list[str]
+    truth: np.ndarray  # one row per text, one column per key
+    left_out: dict[str, int]
+    made_up: bool = False
+    labels_version: str | None = None
 
 
 def load_config(path: Path | str) -> TrainConfig:
@@ -73,14 +115,15 @@ def load_encoder(config: TrainConfig) -> tuple[Any, Any, str]:
             raise ValueError("base_revision must be the full commit of the base model")
         revision = str(config.base_revision)
         where = {"revision": revision}
-    keys = schemas.label_keys()
+    guidance = config.task == "guidance"
+    keys = list(GUIDANCE_LABELS) if guidance else schemas.label_keys()
     tokenizer = AutoTokenizer.from_pretrained(config.base_model, **where)
     model = AutoModelForSequenceClassification.from_pretrained(
         config.base_model,
         num_labels=len(keys),
         id2label=dict(enumerate(keys)),
         label2id={key: i for i, key in enumerate(keys)},
-        problem_type="multi_label_classification",
+        problem_type=f"{'single' if guidance else 'multi'}_label_classification",
         attn_implementation="sdpa",
         # Said outright: otherwise the checkpoint's own type is used, whatever it is.
         dtype=torch.float32,
@@ -127,11 +170,107 @@ def make_optimizer(model: Any, config: TrainConfig) -> torch.optim.Optimizer:
     return torch.optim.AdamW(groups, lr=config.learning_rate)
 
 
-def _split(corpus: pl.DataFrame, split: str, limit: int | None) -> pl.DataFrame:
-    rows = corpus.filter(pl.col("split") == split)
-    if rows.is_empty():
+def _split(data: Examples, split: str, limit: int | None) -> tuple[list[str], np.ndarray]:
+    """The texts of a split, and the truth about them."""
+    chosen = np.flatnonzero((data.rows["split"] == split).to_numpy())[:limit]
+    if not len(chosen):
         raise ValueError(f"the corpus has no {split} filings")
-    return rows if limit is None else rows.head(limit)
+    return data.rows["text"].gather(chosen).to_list(), data.truth[chosen]
+
+
+def event_examples(corpus: pl.DataFrame) -> Examples:
+    rows = corpus.filter(pl.col("split") != "test")
+    return Examples(
+        rows=rows,
+        keys=schemas.label_keys(),
+        truth=label_matrix(rows["labels"].to_list()),
+        left_out={},
+    )
+
+
+def guidance_examples(
+    releases: pl.DataFrame, labels: pl.DataFrame, gold_list: Path | str
+) -> Examples:
+    """Press releases joined with their silver labels, without any that is labelled by hand.
+
+    Hand-labelled releases are found by accession number, and by text in case one was filed twice.
+    """
+    by_hand = gold.read_sample(Path(gold_list))
+    wanted = {"accession", "model", "model_version", "split", "label"}
+    if set(labels.columns) != wanted:
+        raise ValueError(f"labels: expected the columns {', '.join(sorted(wanted))}")
+    if labels["accession"].is_duplicated().any():
+        raise ValueError("labels: a release is listed more than once")
+    if unknown := set(labels["label"].drop_nulls()) - set(GUIDANCE_LABELS):
+        raise ValueError(f"labels: unknown labels {sorted(map(str, unknown))}")
+    sources = labels.select("model", "model_version").unique().rows()
+    if len(sources) != 1:
+        raise ValueError(f"labels: expected one model and version, found {len(sources)}")
+    model, version = sources[0]
+
+    rows = releases.join(
+        labels.select("accession", "label", labelled_as="split"),
+        on="accession",
+        maintain_order="left",
+    )
+    if missing := labels.height - rows.height:
+        raise ValueError(f"labels: {missing} releases have no text in the corpus")
+    if not rows["split"].is_in(["train", "validation"]).all() or not (
+        rows["split"].equals(rows["labelled_as"])
+    ):
+        raise ValueError("labels: the split must be train or validation, as in the corpus")
+
+    texts = {release.text_sha256 for release in by_hand.releases}
+    hashes = [hashlib.sha256(text.encode()).hexdigest() for text in rows["text"]]
+    held_back = pl.col("accession").is_in(by_hand.accessions) | pl.Series(
+        [found in texts for found in hashes], dtype=pl.Boolean
+    )
+    usable = rows.filter(~held_back)
+    readable = usable.filter(pl.col("label").is_not_null()).drop("labelled_as")
+    chosen = readable["label"].to_list()
+    return Examples(
+        rows=readable,
+        keys=list(GUIDANCE_LABELS),
+        truth=np.array([[label == key for key in GUIDANCE_LABELS] for label in chosen], dtype=bool),
+        left_out={
+            "hand_labelled": rows.height - usable.height,
+            "no_label": usable.height - readable.height,
+        },
+        made_up=model != silver.MODEL_NAME or not _GIVEN_BY_A_MODEL.fullmatch(version),
+        labels_version=version,
+    )
+
+
+def _guidance(
+    config: TrainConfig, releases: pl.DataFrame, out: Path | str
+) -> tuple[Examples, dict[str, Any]]:
+    """What to learn from, with long releases cut, and what training.json says about it."""
+    if config.labels is None or config.gold is None:  # refused by the config already
+        raise ValueError("the guidance task needs labels and gold")
+    data = guidance_examples(releases, pl.read_parquet(config.labels), config.gold)
+    if data.made_up and predict.MADE_UP not in Path(out).name:
+        raise ValueError(
+            f"these labels are made up: the name of the model folder must have {predict.MADE_UP!r} "
+            f"in it, unlike {out}"
+        )
+    prompt = silver.load_prompt()
+    excerpt = {
+        "max_pieces": config.max_pieces,
+        "head_pieces": config.head_pieces,
+        "passages": prompt.passages,
+        "context_lines": prompt.context_lines,
+        "cut_note": prompt.cut_note,
+    }
+    texts = predict.excerpts(data.rows["text"].to_list(), excerpt)
+    details = {
+        "made_up_labels": data.made_up,
+        "labels_version": data.labels_version,
+        "labels_hash": schemas.file_sha256(config.labels),
+        "gold_hash": schemas.file_sha256(config.gold),
+        "left_out": data.left_out,
+        "excerpt": excerpt,
+    }
+    return replace(data, rows=data.rows.with_columns(pl.Series("text", texts))), details
 
 
 def train(
@@ -139,21 +278,25 @@ def train(
 ) -> dict[str, Any]:
     """Train, keep the weights that did best on validation, and write the model folder."""
     device = predict.resolve_device(config.device)
+    one_label = config.task == "guidance"
+    details: dict[str, Any] = {}
+    if one_label:
+        data, details = _guidance(config, corpus, out)
+    else:
+        data = event_examples(corpus)
     folder = artifact.start(out)
     torch.manual_seed(config.seed)
     rng = random.Random(config.seed)
 
     tokenizer, model, revision = load_encoder(config)
     model.to(device)
-    fit, check = _split(corpus, "train", config.limit), _split(corpus, "validation", config.limit)
-
-    def encode(rows: pl.DataFrame) -> list[list[int]]:
-        texts = rows["text"].to_list()
-        return predict.encode(tokenizer, texts, config.max_tokens, config.tail_tokens)
-
-    fit_ids, check_ids = encode(fit), encode(check)
-    fit_targets = torch.tensor(label_matrix(fit["labels"].to_list()), dtype=torch.float32)
-    check_targets = label_matrix(check["labels"].to_list())
+    fit_texts, fit_truth = _split(data, "train", config.limit)
+    check_texts, check_targets = _split(data, "validation", config.limit)
+    fit_ids, check_ids = (
+        predict.encode(tokenizer, texts, config.max_tokens, config.tail_tokens)
+        for texts in (fit_texts, check_texts)
+    )
+    fit_targets = torch.tensor(fit_truth, dtype=torch.float32)
     print(f"{len(fit_ids)} training and {len(check_ids)} validation filings", flush=True)
 
     lengths = [len(row) for row in fit_ids]
@@ -171,11 +314,17 @@ def train(
             for start in range(0, len(epoch), config.accumulation_steps):
                 yield epoch[start : start + config.accumulation_steps]
 
+    loss_function = (
+        torch.nn.functional.cross_entropy
+        if one_label
+        else torch.nn.functional.binary_cross_entropy_with_logits
+    )
     peak = 0
     losses: list[float] = []
     history: list[dict[str, Any]] = []
     best: dict[str, Any] = {}
     thresholds: dict[str, float] = {}
+    tuned: dict[str, float] = {}
     without_better = 0
     begun = time.perf_counter()
     training_seconds = 0.0
@@ -195,7 +344,7 @@ def train(
                 device.type, torch.bfloat16, enabled=config.precision == "bfloat16"
             ):
                 logits = model(**batch).logits
-            loss = torch.nn.functional.binary_cross_entropy_with_logits(logits.float(), targets)
+            loss = loss_function(logits.float(), targets)
             # Weighted by size, so a short last batch counts for what it is.
             loss = loss * len(rows) / rows_in_update
             loss.backward()
@@ -214,12 +363,15 @@ def train(
         if done not in evaluate_at:
             continue
         probs = predict.probabilities(model, tokenizer, check_ids, device, 2 * config.batch_size)
-        tuned, score = score_validation(probs, check_targets)
+        if one_label:
+            score = score_one_label(probs, check_targets, data.keys)
+        else:
+            tuned, score = score_validation(probs, check_targets)
         recent = losses[history[-1]["step"] if history else 0 :]
         entry = {
             "step": done,
             "train_loss": sum(recent) / len(recent),
-            "validation_loss": cross_entropy(probs, check_targets),
+            "validation_loss": cross_entropy(probs, check_targets, one_label),
             "validation_macro_f1": score,
         }
         history.append(entry)
@@ -240,6 +392,7 @@ def train(
                 break
 
     training = {
+        "task": config.task,
         "base_model": config.base_model,
         "base_revision": revision,
         "seed": config.seed,
@@ -257,9 +410,10 @@ def train(
         "validation_filings": len(check_ids),
         "torch": torch.__version__,
         "transformers": transformers.__version__,
-        "config": config.model_dump(exclude={"corpus", "out"}),
+        "config": config.model_dump(exclude={"corpus", "labels", "gold", "out"}),
         "history": history,
         "losses": losses,
+        **details,
     }
     artifact.finish(out, thresholds, training)
     return training
@@ -282,8 +436,16 @@ def score_validation(probs: np.ndarray, truth: np.ndarray) -> tuple[dict[str, fl
     return thresholds, metrics.score(truth, predicted, keys).macro_f1
 
 
-def cross_entropy(probs: np.ndarray, targets: np.ndarray) -> float:
+def score_one_label(probs: np.ndarray, truth: np.ndarray, keys: list[str]) -> float:
+    """Macro-F1 when each text gets its most likely label."""
+    predicted = np.eye(len(keys), dtype=np.bool_)[probs.argmax(axis=1)]
+    return metrics.score(truth, predicted, keys).macro_f1
+
+
+def cross_entropy(probs: np.ndarray, targets: np.ndarray, one_label: bool = False) -> float:
     clipped = np.clip(probs, 1e-7, 1 - 1e-7)
+    if one_label:
+        return float(-np.log(clipped[targets]).mean())
     return float(-np.where(targets, np.log(clipped), np.log(1 - clipped)).mean())
 
 
@@ -300,7 +462,8 @@ def run(args: argparse.Namespace) -> int:
         print(f"train: cannot use {args.config}: {error}", file=sys.stderr)
         return 2
     try:
-        corpus = schemas.read_corpus(config.corpus)
+        read = read_releases if config.task == "guidance" else schemas.read_corpus
+        corpus = read(config.corpus)
         training = train(config, corpus, schemas.file_sha256(config.corpus), config.out)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"train failed: {error}", file=sys.stderr)
