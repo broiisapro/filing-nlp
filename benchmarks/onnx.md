@@ -40,7 +40,7 @@ disturbed by other work.
 A profile shows why int8 gains so little: it only speeds up the large matrix multiplications. They go from
 about 74 to 67 ms of a run. The rest, about 100 ms of masking, normalization and softmax, stays as it was.
 
-So on a Mac the reason to use int8 is its size. Speed on an x86 server was not measured and may well differ.
+So on this Mac the reason to use int8 is its size. Speed on an x86 server was not measured and may well differ.
 
 ## int8 can be wrong on some processors, without an error
 
