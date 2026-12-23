@@ -1,0 +1,7 @@
+- Model: claude-sonnet-5-6, version `llm-a2f85104499a` here. It got the list of labels and the filing, and no examples. Filings over 3,000 pieces (words and punctuation marks) were cut in the middle.
+- It ran through a command-line client on a subscription, on 2026-12-22. Every filing of the test split was asked about once. One answer couldn't be read and counts as an abstention.
+- The client doesn't let you set the temperature, so another run may give other answers. The model's reasoning can't be switched off, so it was set to the lowest effort.
+- The client adds about 630 tokens of its own to each request: account and machine details and the date, nothing about the labels.
+- Cost: $3.60 per 1,000 filings, $20.84 for the split. That is what the same tokens would cost at API prices, counting our prompt and the reply but not the client's own tokens. It isn't money paid. Price from [the model's page](https://platform.claude.com/docs/en/models/sonnet-5-6/overview), 2026-12-22.
+- Its speed wasn't measured in a way that can be compared, so this page says nothing about it.
+- **Its score may be flattered.** Its maker gives October 2026 as the training cutoff, after every filing in the test split. It may have seen these filings with their item numbers. The other models learned only from filings up to 2022, with thresholds from 2023.

@@ -90,6 +90,12 @@ def test_eval_can_score_on_the_filings_one_model_answered() -> None:
     assert parse("eval --models tfidf,llm --sample-from llm").sample_from == "llm"
 
 
+@pytest.mark.parametrize("command", ["fetch", "build-corpus"])
+def test_the_corpus_commands_take_a_task(command: str) -> None:
+    assert parse(command).task == "events"
+    assert parse(f"{command} --task guidance").task == "guidance"
+
+
 def test_splits_match_the_schema() -> None:
     assert cli.SPLITS == schemas.SPLITS
 

@@ -1,0 +1,34 @@
+# Fine-tuning the guidance model: `filing-nlp train --config configs/train-guidance.yaml`.
+# It gives a press release one of five labels: raised, lowered, maintained, initiated, none.
+# --corpus, --out, --device, --seed and --limit on the command line replace the values here.
+task: guidance
+base_model: answerdotai/ModernBERT-base
+base_revision: 8949b909ec900327062f0ebf497f51aef5e6f0c8
+corpus: data/guidance.parquet
+# Written by `filing-nlp predict-llm --task guidance --split train`.
+labels: data/guidance-silver.parquet
+# Releases listed here are never trained on.
+gold: data/labels/guidance_gold.sample.json
+# With labels that are made up, the folder has to have "made-up" in its name.
+out: artifacts/guidance-model
+seed: 13
+
+# The start of a release and its passages about the outlook, about 1,000 tokens in all.
+max_pieces: 800
+head_pieces: 150
+max_tokens: 1024
+tail_tokens: 128
+
+# Not tuned: there are no real labels to tune on yet.
+precision: bfloat16
+batch_size: 4
+accumulation_steps: 2
+epochs: 3
+learning_rate: 5.0e-5
+weight_decay: 0.01
+warmup_fraction: 0.1
+max_grad_norm: 1.0
+
+# Stop when macro-F1 on validation has not improved for this many evaluations.
+evaluations_per_epoch: 2
+patience: 2

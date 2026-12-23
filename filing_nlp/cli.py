@@ -82,12 +82,14 @@ def _fetch(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--universe", default="configs/universe.csv", help="companies to fetch")
     _out(parser, "data")
     _offline(parser)
+    _task(parser)
 
 
 def _build_corpus(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--data", default="data", help="folder of fetched filings")
     _out(parser, "data")
     _offline(parser)
+    _task(parser)
 
 
 def _eval(parser: argparse.ArgumentParser) -> None:
