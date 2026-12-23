@@ -117,7 +117,7 @@ No `ft` predictions exist at this point, so the comparison page shows that model
 | `--mode`, `--max-calls` | | accepted, not used (`--mode live` still asks for `--max-calls`) | not options |
 | `--device` | | accepted, not used | accepted, not used |
 
-Exit codes are 0 for success, 1 for a failed run and 2 for wrong usage.
+Exit codes are 0 for success, 1 for a failed run and 2 for wrong usage. `eval` also exits 1 when a `-onnx` model and its original are both named and the copy's macro F1 is 1.0 point or more lower.
 
 ### Files
 

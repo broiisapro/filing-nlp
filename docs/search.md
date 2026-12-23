@@ -48,4 +48,4 @@ The commands themselves download the vector model once (133 MB) and need a corpu
 - The quote check shows that the words are in the filing. It does not show that the answer follows from them.
 - The closest passages are shown even when none of them answers the question.
 - The index must be made from the same corpus file. After a new `build-corpus`, run `index` again.
-- There is no search score in `reports/` yet.
+- The score is for the search only, on 50 questions that all have an answer in the filings: see [the search score](../reports/search.md). What happens when there is none is not measured.

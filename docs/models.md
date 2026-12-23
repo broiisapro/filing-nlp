@@ -138,7 +138,7 @@ Training writes to `<out>.partial` and renames it when finished. It will not rep
 - The recorded answers cover the test split only. They fit one prompt, so any change to `events.yaml` or `labels.yaml` that alters it makes them unusable.
 - The figure from `cost` is an estimate: what the tokens of the saved answers would cost at the price in `configs/pricing.yaml`, checked on 2026-12-22. It leaves out retries and failed calls, and is not a record of money paid.
 - The TF-IDF model is not saved, and `eval` trains it again each time. `eval --models tfidf,tfidf-first-200` also trains it on only the first 200 characters of each filing, as a check for leaked labels.
-- Unless `--long-docs chunk` is used, the encoder never sees the middle of a long filing. Neither that way of reading nor an ONNX export has been scored on the test split. The loss has no class weights for rare labels.
+- Unless `--long-docs chunk` is used, the encoder never sees the middle of a long filing. Neither that way of reading nor an ONNX export has been scored on the test split. Both are compared with the main model [on validation](../reports/variants/comparison-validation.md). The loss has no class weights for rare labels.
 - The same validation filings pick the thresholds and the best weights, so the macro-F1 in `training.json` is likely optimistic.
 - A stopped training run cannot resume. CUDA GPUs are not supported.
 - The trained model is not in the repository. An ONNX folder uses the thresholds of the model it came from, also with `--int8`.
