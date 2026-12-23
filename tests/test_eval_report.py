@@ -10,8 +10,8 @@ import polars as pl
 import pytest
 
 from filing_nlp import schemas
-from filing_nlp.cli import build_parser, main
-from filing_nlp.eval import ledger, report
+from filing_nlp.cli import main
+from filing_nlp.eval import ledger
 from filing_nlp.eval.metrics import score
 from filing_nlp.eval.rows import scored_rows
 from filing_nlp.models import tfidf
@@ -414,14 +414,6 @@ def test_the_baseline_needs_at_least_one_character(
 # A sample of the split
 
 
-def _sample(preds: Path, tmp_path: Path, corpus: Path, sampled: str | None, *more: str) -> int:
-    """Through `run`, with the option as the command line passes it."""
-    paths = ["--corpus", str(corpus), "--preds", str(preds), "--out", str(tmp_path / "r")]
-    args = build_parser().parse_args(["eval", *paths, "--models", "tfidf,ft,llm", *more])
-    args.sample_from = sampled
-    return report.run(args)
-
-
 def _keep(path: Path, accessions: list[str]) -> None:
     kept = schemas.read_predictions(path).filter(pl.col("accession").is_in(accessions))
     schemas.write_predictions(kept, path)
@@ -441,7 +433,7 @@ def test_every_model_is_scored_on_exactly_the_sampled_filings(
     _keep(preds / "llm.parquet", chosen)
     whole_ft = schemas.read_predictions(preds / "ft.parquet")
 
-    assert _sample(preds, tmp_path, corpus_path, "llm") == 0
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "llm") == 0
     assert "5 of 14 test filings" in capsys.readouterr().out
     names = sorted(path.name for path in (tmp_path / "r").iterdir())
     assert names == [
@@ -479,7 +471,7 @@ def test_a_partial_file_is_still_refused_without_the_option(
     assert _ledger(ledger_path) == []
     # Only the model that chose the sample may leave filings out.
     _keep(preds / "ft.parquet", chosen)
-    assert _sample(preds, tmp_path, corpus_path, "llm") == 1
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "llm") == 1
     assert _ledger(ledger_path) == []
 
 
@@ -489,14 +481,14 @@ def test_a_sample_with_a_filing_from_elsewhere_is_refused(
     llm = schemas.read_predictions(preds / "llm.parquet").filter(IS_TEST).head(3)
     stranger = llm.head(1).with_columns(accession=pl.lit("0000009999-24-000001"))
     schemas.write_predictions(pl.concat([llm, stranger]), preds / "llm.parquet")
-    assert _sample(preds, tmp_path, corpus_path, "llm") == 1
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "llm") == 1
     assert "0000009999-24-000001" in capsys.readouterr().err
 
 
 def test_a_sample_that_leaves_nothing_out_is_a_full_run(
     corpus_path: Path, preds: Path, tmp_path: Path
 ) -> None:
-    assert _sample(preds, tmp_path, corpus_path, "llm") == 0
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "llm") == 0
     assert _json(tmp_path / "r" / "eval-llm.json")["sample"] is None
     assert "sample" not in (tmp_path / "r" / "comparison.md").read_text().splitlines()[0]
 
@@ -504,14 +496,26 @@ def test_a_sample_that_leaves_nothing_out_is_a_full_run(
 def test_the_sample_needs_a_listed_model_with_answers(
     corpus_path: Path, preds: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _sample(preds, tmp_path, corpus_path, "other") == 2
-    assert _sample(preds, tmp_path, corpus_path, "llm", "--limit", "3") == 2
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "other") == 2
+    assert (
+        _eval(
+            corpus_path,
+            preds,
+            tmp_path / "r",
+            "tfidf,ft,llm",
+            "--sample-from",
+            "llm",
+            "--limit",
+            "3",
+        )
+        == 2
+    )
     _keep(
         preds / "llm.parquet",
         schemas.read_predictions(preds / "llm.parquet").filter(~IS_TEST)["accession"].to_list(),
     )
-    assert _sample(preds, tmp_path, corpus_path, "llm") == 1
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "llm") == 1
     assert "llm has no predictions for test filings" in capsys.readouterr().err
     (preds / "llm.parquet").unlink()
-    assert _sample(preds, tmp_path, corpus_path, "llm") == 1
+    assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "llm") == 1
     assert not (tmp_path / "r").exists()
