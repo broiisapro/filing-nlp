@@ -38,6 +38,9 @@ class Price(BaseModel):
     output_usd_per_million: float | None = Field(default=None, ge=0)
     source: str | None = None
     checked_on: datetime.date | None = None
+    # Input tokens a command-line client adds to every request with text of its own. The
+    # recorded counts include them; the cost of our own prompt does not.
+    added_input_tokens: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def all_or_nothing(self) -> Self:
@@ -112,7 +115,8 @@ def summarise(records: list[Record], price: Price, test: set[str] | None) -> dic
 
     read = written = per_thousand = split = None
     if counted:
-        read = sum(record.input_tokens for record in counted) / len(counted)
+        own = [max(record.input_tokens - price.added_input_tokens, 0) for record in counted]
+        read = sum(own) / len(counted)
         written = sum(record.output_tokens for record in counted) / len(counted)
         per_filing = price.usd(read, written)
         if per_filing is not None:
@@ -129,6 +133,7 @@ def summarise(records: list[Record], price: Price, test: set[str] | None) -> dic
         "answers_without_counts": len(real) - len(counted),
         "made_up_answers_ignored": len(records) - len(real),
         "input_tokens_per_filing": read,
+        "client_added_input_tokens": price.added_input_tokens,
         "output_tokens_per_filing": written,
         "price": price.model_dump(mode="json") if price.is_set else None,
         "usd_per_1000_filings": per_thousand,
@@ -154,6 +159,11 @@ def markdown(report: dict[str, Any]) -> str:
             f"{report['output_tokens_per_filing']:,.0f} out",
             f"- Cost per 1,000 filings: {_money(report['usd_per_1000_filings'])}",
         ]
+        if added := report["client_added_input_tokens"]:
+            lines.append(
+                f"- The client adds about {added:,} input tokens of its own to every request. "
+                "They are left out of these figures"
+            )
         if split := report["test_split"]:
             lines.append(
                 f"- Whole test split ({split['filings']:,} filings, {split['recorded']:,} "
@@ -161,6 +171,10 @@ def markdown(report: dict[str, Any]) -> str:
             )
         if price:
             lines.append(f"- Price checked on {price['checked_on']}: {price['source']}")
+            lines.append(
+                "- This is what the same tokens would cost at that price: our own prompt and "
+                "the reply, thinking included. It is not a record of money paid"
+            )
             if price["model"] and price["model"] != report["model"]:
                 lines.append(
                     f"- Warning: the price is for {price['model']}, "
