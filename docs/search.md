@@ -22,6 +22,8 @@ This part finds the filings that answer a question and shows their own words. [A
 
 **Quotes.** A model's answer is shown only if every quote in it is word for word in the passage it names. A quote needs at least three words, and only spaces and line breaks may differ. An answer with no quotes, or that gives the accession number of a filing it does not quote, is rejected too. `ask` then says why, prints the passages and exits with status 1.
 
+**Saved answers.** The repository holds a language model's answers to the 50 set questions. With the real corpus and its index, `ask` replays them without a key: 44 are answers with quotes. For the other 6 the saved answer quoted nothing, so `ask` prints the closest passages and exits with status 1.
+
 **Score.** `ask-eval` reports recall@5: the share of the expected filings among the first five found. The 50 questions in `tests/fixtures/retrieval_questions.jsonl` were written from filings before any search was run. Their filings are in the real corpus, not all in the test files.
 
 ## Interfaces
@@ -44,8 +46,8 @@ The commands themselves download the vector model once (133 MB) and need a corpu
 
 ## Known limits
 
-- No real language model has been asked yet, so there are no recorded answers. Without a live run, `ask` prints passages.
+- Saved answers exist only for the 50 set questions, worded exactly, over the passages they were made from. Otherwise, without a live run, `ask` prints passages.
 - The quote check shows that the words are in the filing. It does not show that the answer follows from them.
 - The closest passages are shown even when none of them answers the question.
 - The index must be made from the same corpus file. After a new `build-corpus`, run `index` again.
-- The score is for the search only, on 50 questions that all have an answer in the filings: see [the search score](../reports/search.md). What happens when there is none is not measured.
+- No score says whether the answers are right. The one score is for the search only, on 50 questions that all have an answer in the filings: see [the search score](../reports/search.md). What happens when there is none is not measured.
