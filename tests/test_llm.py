@@ -553,3 +553,33 @@ def test_a_limit_the_split_does_not_reach_takes_everything_and_says_nothing(
 
     assert predictions(tmp_path).height == 3
     assert "sample" not in capsys.readouterr().out
+
+
+def test_thinking_is_switched_off_in_every_request(
+    tmp_path: Path, corpus: Path, server: FakeServer
+) -> None:
+    """With it on, the reasoning is billed and can use up the reply limit."""
+    assert predict(tmp_path, corpus, "live", "--max-calls", "3") == 0
+
+    assert [request.body["thinking"] for request in server.seen] == [{"type": "disabled"}] * 3
+
+
+def test_a_change_of_request_settings_changes_the_prompt_hash(tmp_path: Path) -> None:
+    original = zero_shot.PROMPT_PATH.read_text(encoding="utf-8")
+    edited = tmp_path / "events.yaml"
+    edited.write_text(original.replace("type: disabled", "type: enabled"), encoding="utf-8")
+
+    assert edited.read_text(encoding="utf-8") != original
+    assert zero_shot.load_prompt(edited).hash != zero_shot.load_prompt().hash
+
+
+def test_mock_says_how_much_a_live_run_would_send(
+    tmp_path: Path, corpus: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert predict(tmp_path, corpus, "mock") == 0
+
+    prompt = zero_shot.load_prompt()
+    texts = schemas.read_corpus(corpus)["text"].to_list()
+    characters = sum(len(m["content"]) for text in texts for m in prompt.messages(text)[0])
+    printed = capsys.readouterr().out
+    assert f"A live run over these filings makes 3 calls with {characters:,} characters" in printed

@@ -329,3 +329,21 @@ def test_the_key_stays_out_of_logs_errors_and_answers(
         assert hidden not in caplog.text
         assert hidden not in repr(settings)
         assert hidden not in repr(provider)
+
+
+def test_extra_request_fields_are_sent(server: FakeServer) -> None:
+    provider = live(server, extra_body={"thinking": {"type": "disabled"}})
+
+    provider.complete(MESSAGES)
+
+    assert server.seen[0].body["thinking"] == {"type": "disabled"}
+
+
+@pytest.mark.parametrize(
+    "name", ["model", "messages", "temperature", "max_tokens", "response_format"]
+)
+def test_extra_request_fields_cannot_replace_the_providers_own(
+    server: FakeServer, name: str
+) -> None:
+    with pytest.raises(ValueError, match=name):
+        live(server, extra_body={name: 1})
