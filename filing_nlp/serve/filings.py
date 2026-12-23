@@ -10,7 +10,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -33,6 +33,10 @@ _LIST_NAME = re.compile(r"CIK([0-9]{10})\.json")
 # The client waits up to ten minutes for SEC, which suits a download but not someone waiting for
 # an answer. A wait longer than this ends the request instead.
 MAX_WAIT_SECONDS = 10.0
+# How long one request spends looking through SEC's company lists. A number that no company has
+# would otherwise mean hundreds of lists and more than a minute. What was read is remembered, so
+# asking again carries on from there.
+SEARCH_SECONDS = 15.0
 
 _log = logging.getLogger(__name__)
 
@@ -70,8 +74,12 @@ class FilingStore:
         companies: Sequence[int] | None = None,
         user_agent: str | None = None,
         transport: httpx.BaseTransport | None = None,
+        search_seconds: float = SEARCH_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.data = data
+        self._search_seconds = search_seconds
+        self._clock = clock
         self._companies = companies
         self._user_agent = user_agent
         self._transport = transport
@@ -88,9 +96,12 @@ class FilingStore:
                 raise BadInput(
                     f"accessions.{number}: an accession number looks like 0000320193-24-000001"
                 )
-        with self._lock:
+        deadline = self._clock() + self._search_seconds
+        if not self._lock.acquire(timeout=self._search_seconds):
+            raise Unavailable("the server is busy looking for other filings; try again shortly")
+        try:
             try:
-                return [self._document(accession) for accession in accessions]
+                return [self._document(accession, deadline) for accession in accessions]
             except RequestError:
                 raise
             except SecForbidden as error:
@@ -104,6 +115,8 @@ class FilingStore:
                     "the saved filings cannot be used; a download may be running, "
                     "and the server's log says more"
                 ) from error
+        finally:
+            self._lock.release()
 
     def close(self) -> None:
         with self._lock:
@@ -112,8 +125,8 @@ class FilingStore:
                     client.close()
             self._saved = self._live = None
 
-    def _document(self, accession: str) -> bytes:
-        filing = self._find(accession)
+    def _document(self, accession: str, deadline: float) -> bytes:
+        filing = self._find(accession, deadline)
         if not filing.form.startswith("8-K"):
             raise BadInput(f"{accession} is a {filing.form} filing, not an 8-K")
         try:
@@ -127,7 +140,7 @@ class FilingStore:
         except SecNotFound as error:
             raise NotFound(f"SEC has no document for {accession}") from error
 
-    def _find(self, accession: str) -> Filing:
+    def _find(self, accession: str, deadline: float) -> Filing:
         if accession in self._filings:
             return self._filings[accession]
         match = _ACCESSION.fullmatch(accession)
@@ -142,7 +155,7 @@ class FilingStore:
             if filing is not None:
                 return filing
         live = self._at_sec(accession)
-        filing = self._search(live, [sender, *self._universe()], accession, since)
+        filing = self._search(live, [sender, *self._universe()], accession, since, deadline)
         if filing is None:
             raise NotFound(
                 f"no filing {accession} among those of the companies searched; "
@@ -151,11 +164,24 @@ class FilingStore:
         return filing
 
     def _search(
-        self, client: SecClient, companies: Iterable[int], accession: str, since: datetime
+        self,
+        client: SecClient,
+        companies: Iterable[int],
+        accession: str,
+        since: datetime,
+        deadline: float | None = None,
     ) -> Filing | None:
+        read = 0
         for cik in companies:
             if cik in self._read and self._read[cik] <= since:
                 continue
+            # At least one list first, so that asking again always gets further.
+            if deadline is not None and read and self._clock() >= deadline:
+                raise Unavailable(
+                    f"{accession} has not turned up after {self._search_seconds:.0f} seconds "
+                    "in SEC's company lists; ask again to carry on from there"
+                )
+            read += 1
             try:
                 filings = client.filings(cik, since=since)
             except NotInCache:
@@ -184,6 +210,7 @@ class FilingStore:
                     self.data,
                     user_agent=self._user_agent,
                     transport=self._transport,
+                    clock=self._clock,
                     sleep=_wait,
                 )
             except SecError as error:  # No SEC_USER_AGENT.
