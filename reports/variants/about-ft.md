@@ -1,0 +1,2 @@
+- Version `ft-1f059078fd2e`: the main model. It reads the start and the end of a long filing.
+- **On the test split it was scored once before**, for [the main comparison](../comparison.md). It is scored here again only so that the other versions can be compared with it on the same redraws of the filings. The predictions and thresholds are the same ones, and nothing was chosen from this second run. That is why it counts 2 runs and 1 version below.
