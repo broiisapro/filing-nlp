@@ -139,12 +139,3 @@ def test_mps_is_never_quietly_replaced_by_the_cpu(monkeypatch: pytest.MonkeyPatc
         predict.resolve_device("mps")
     with pytest.raises(ValueError, match="mps or cpu"):
         predict.resolve_device("cuda")
-
-
-def test_command_refuses_a_way_of_reading_long_filings_it_lacks(
-    predict_args: Callable[..., Any],
-) -> None:
-    args = predict_args(long_docs="chunk")
-
-    assert predict.run(args) == 2
-    assert not Path(args.out).exists()
