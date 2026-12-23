@@ -119,7 +119,7 @@ def predictions(
 
 
 def evaluate(tmp_path: Path, models: str = "ft-guidance", *more: str) -> int:
-    paths = ["--gold", str(tmp_path / "labels.jsonl"), "--preds", str(tmp_path / "preds")]
+    paths = ["--labels", str(tmp_path / "labels.jsonl"), "--preds", str(tmp_path / "preds")]
     paths += ["--out", str(tmp_path / "out")]
     return main(["eval", "--task", "guidance", "--models", models, *paths, *more])
 
@@ -263,7 +263,7 @@ def rule_answers(
 
 
 def evaluate_made(tmp_path: Path, models: str, *more: str) -> int:
-    paths = ["--gold", str(tmp_path / FILE_NAME), "--preds", str(tmp_path / "preds")]
+    paths = ["--labels", str(tmp_path / FILE_NAME), "--preds", str(tmp_path / "preds")]
     paths += ["--out", str(tmp_path / "out")]
     return main(["eval", "--task", "guidance", "--models", models, *paths, *more])
 
