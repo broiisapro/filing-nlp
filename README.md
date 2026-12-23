@@ -26,7 +26,7 @@ The tests use files committed to the repository. They need no network, no key an
 uv run streamlit run demo/app.py --server.address 127.0.0.1 --browser.gatherUsageStats false -- --data tests/fixtures/sec
 ```
 
-This opens a web page on your own machine. No trained model is included, so it uses a stub whose answers are fixed and are not predictions. It shows how filings are cleaned before a model reads them. Try the accession number `0000004977-20-000088`, one of the filings committed for tests. [More about the demo and the API](docs/serving.md).
+This opens a web page on your own machine. No trained model is included, so it uses a stub whose answers are fixed and are not predictions. It shows how filings are cleaned before a model reads them. Try the accession number `0000004977-20-000088`, one of the filings committed for tests. Leave `SEC_USER_AGENT` unset for this, or a filing that is not among them is downloaded from SEC into `tests/fixtures/sec`. [More about the demo and the API](docs/serving.md).
 
 ## Settings
 

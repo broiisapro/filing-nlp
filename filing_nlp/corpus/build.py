@@ -28,6 +28,8 @@ from filing_nlp.schemas import SPLITS, SchemaError, file_sha256, label_keys, wri
 from filing_nlp.sec.cache import CacheError, NotInCache
 from filing_nlp.sec.client import Filing, SecClient, SecError
 
+CORPUS_NAME = "corpus.parquet"
+
 # Starting processes takes longer than cleaning a few filings.
 PARALLEL_FROM = 1000
 BATCH = 2000
@@ -137,10 +139,10 @@ def _build(root: Path, out: Path, limit: int | None) -> int:
     if result.leaks:
         for accession, traces in list(result.leaks.items())[:20]:
             print(f"{accession}: {traces[:3]}", file=sys.stderr)
-        print("corpus.parquet was not written", file=sys.stderr)
+        print(f"{CORPUS_NAME} was not written", file=sys.stderr)
         return 1
     check_splits(result.corpus, rules)
-    path = out / "corpus.parquet"
+    path = out / CORPUS_NAME
     write_corpus(result.corpus, path)
     print(f"{result.corpus.height} filings written to {path}\nsha256 {file_sha256(path)}")
     return 0
@@ -150,6 +152,13 @@ def run(args: argparse.Namespace) -> int:
     root = Path(args.fixtures if args.offline else args.data)
     if args.offline and (Path(args.out) / UNIVERSE_NAME).exists():
         print(f"{args.out} holds fetched filings; choose another --out", file=sys.stderr)
+        return 2
+    if args.limit is not None and (Path(args.out) / CORPUS_NAME).exists():
+        print(
+            f"{args.out} already holds a corpus, which a build with --limit would replace; "
+            "choose another --out",
+            file=sys.stderr,
+        )
         return 2
     try:
         return _build(root, Path(args.out), args.limit)

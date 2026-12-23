@@ -8,7 +8,7 @@ import argparse
 import re
 import sys
 from collections import Counter
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import combinations
 from pathlib import Path
@@ -28,6 +28,15 @@ _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 
 @dataclass(frozen=True)
+class Sample:
+    """Part of a split: the filings that one model has answers for."""
+
+    chosen_by: str
+    filings: int
+    of: int
+
+
+@dataclass(frozen=True)
 class Run:
     """What was scored. The same for every model in the comparison."""
 
@@ -36,6 +45,7 @@ class Run:
     limit: int | None  # None when every filing of the split was scored
     corpus_sha256: str
     seed: int
+    sample: Sample | None = None
 
     @property
     def suffix(self) -> str:
@@ -43,6 +53,7 @@ class Run:
         parts = [] if self.split == "test" else [self.split]
         parts += ["practice"] if self.practice else []
         parts += [f"first-{self.limit}"] if self.limit else []
+        parts += [f"sample-{self.sample.filings}"] if self.sample else []
         return "".join(f"-{part}" for part in parts)
 
     @property
@@ -61,10 +72,20 @@ def names_problem(names: list[str]) -> str | None:
 
 
 def load_all(
-    names: list[str], corpus: pl.DataFrame, folder: Path | str, split: str
+    names: list[str],
+    corpus: pl.DataFrame,
+    folder: Path | str,
+    split: str,
+    sample_from: str | None = None,
 ) -> dict[str, Candidate | None]:
-    """Every model's answers, None for a model without predictions, which is also printed."""
-    loaded = {name: load_candidate(name, corpus, folder, split) for name in names}
+    """Every model's answers, None for a model without predictions, which is also printed.
+
+    Only the model named by `sample_from` may leave filings out.
+    """
+    loaded = {
+        name: load_candidate(name, corpus, folder, split, partial=name == sample_from)
+        for name in names
+    }
     for name, candidate in loaded.items():
         if candidate is None:
             path = predictions_path(folder, name)
@@ -116,6 +137,7 @@ def model_report(candidate: Candidate, run: Run) -> dict[str, Any]:
         "model_version": candidate.version,
         "split": run.split,
         "limit": run.limit,
+        "sample": asdict(run.sample) if run.sample else None,
         "practice": run.practice,
         "corpus_sha256": run.corpus_sha256,
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -147,36 +169,39 @@ def differences(candidates: list[Candidate], seed: int) -> dict[str, list[dict[s
     return found
 
 
-def _first(candidate: Candidate, limit: int | None) -> Candidate:
-    """The first filings only. The files were already checked against the whole split."""
-    rows = candidate.rows
-    cut = replace(
-        rows,
-        accessions=rows.accessions[:limit],
-        truth=rows.truth[:limit],
-        probs=rows.probs[:limit],
-        abstained=rows.abstained[:limit],
-        heldout_company=rows.heldout_company[:limit],
-    )
-    return replace(candidate, rows=cut)
-
-
 def _evaluate(args: argparse.Namespace) -> int:
     corpus = schemas.read_corpus(args.corpus)
-    loaded = load_all(args.models, corpus, args.preds, args.split)
+    sample_from = getattr(args, "sample_from", None)
+    loaded = load_all(args.models, corpus, args.preds, args.split, sample_from)
     whole = [candidate for candidate in loaded.values() if candidate is not None]
     if not whole:
         print("eval failed: none of these models has predictions", file=sys.stderr)
         return 1
 
+    split = corpus.filter(pl.col("split") == args.split)["accession"].to_list()
+    sample = None
+    if sample_from:
+        chooser = loaded[sample_from]
+        if chooser is None:
+            print(f"eval failed: {sample_from} has no answers to sample from", file=sys.stderr)
+            return 1
+        chosen = chooser.rows.accessions
+        if len(chosen) < len(split):
+            sample = Sample(chosen_by=sample_from, filings=len(chosen), of=len(split))
+            whole = [
+                candidate.only(np.isin(candidate.rows.accessions, chosen)) for candidate in whole
+            ]
+            print(f"sample: {sample.filings} of {sample.of} {args.split} filings")
+
     run = Run(
         split=args.split,
-        practice=ledger.is_practice(whole[0].rows.accessions),
-        limit=args.limit if args.limit and args.limit < len(whole[0].rows.accessions) else None,
+        practice=ledger.is_practice(split),
+        limit=args.limit if args.limit and args.limit < len(split) else None,
         corpus_sha256=schemas.file_sha256(args.corpus),
         seed=metrics.BOOTSTRAP_SEED if args.seed is None else args.seed,
+        sample=sample,
     )
-    candidates = [_first(candidate, run.limit) for candidate in whole]
+    candidates = [candidate.only(slice(run.limit)) for candidate in whole]
     if run.counts_as_test:
         ledger.record(
             [(candidate.name, candidate.version) for candidate in candidates],
@@ -210,6 +235,14 @@ def run(args: argparse.Namespace) -> int:
         return 2
     if problem := names_problem(args.models):
         print(f"eval: {problem}", file=sys.stderr)
+        return 2
+    # The command line always sets this. Other callers may leave it out.
+    sample_from = getattr(args, "sample_from", None)
+    if sample_from and sample_from not in args.models:
+        print(f"eval: --sample-from {sample_from} is not one of --models", file=sys.stderr)
+        return 2
+    if sample_from and args.limit:
+        print("eval: --sample-from and --limit can't be used together", file=sys.stderr)
         return 2
     try:
         return _evaluate(args)
