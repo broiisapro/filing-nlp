@@ -1,0 +1,63 @@
+{
+  "measured_at": "2026-12-23T08:21:26Z",
+  "model_version": "ft-1f059078fd2e",
+  "device": "cpu",
+  "seed": 0,
+  "warmup_calls": 3,
+  "text_characters": {
+    "documents": 200,
+    "p50": 1391.0,
+    "p95": 8843.949999999997,
+    "max": 35205
+  },
+  "results": [
+    {
+      "batch_size": 1,
+      "calls": 200,
+      "documents": 200,
+      "p50_ms": 75.06529150123242,
+      "p95_ms": 129.57053064310458,
+      "ms_per_document": 78.70043034912669,
+      "documents_per_second": 12.706410823471394
+    },
+    {
+      "batch_size": 32,
+      "calls": 20,
+      "documents": 640,
+      "p50_ms": 3554.654291496263,
+      "p95_ms": 3601.9282268054667,
+      "ms_per_document": 110.45137031096601,
+      "documents_per_second": 9.053758203131286
+    }
+  ],
+  "peak_memory_bytes": 1759461376,
+  "peak_memory_scope": "serving process, peak resident memory, after answering the sample filings over HTTP in requests of up to 32",
+  "machine": {
+    "system": "Darwin 27.3.0",
+    "architecture": "arm64",
+    "processor": "Apple M5",
+    "cores": 10,
+    "memory_gb": 32.0
+  },
+  "libraries": {
+    "python": "3.12.13",
+    "torch": "2.16.0",
+    "transformers": "5.27.1",
+    "onnxruntime": "1.32.0",
+    "numpy": "2.5.5",
+    "polars": "2.2.0"
+  },
+  "load_average": {
+    "before": [
+      4.86474609375,
+      9.48095703125,
+      14.205078125
+    ],
+    "after": [
+      4.2978515625,
+      7.9599609375,
+      13.08642578125
+    ]
+  },
+  "busy": false
+}
