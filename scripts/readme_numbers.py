@@ -34,6 +34,8 @@ BLOCK = re.compile(
 # Names with digits in them that are not figures.
 NOT_FIGURES = ("8-K/A", "8-K", "Python 3.12", "F1")
 NOT_MEASURED = "not measured yet"
+VARIANTS = "reports/variants/comparison.md"
+INT8_SCORES = "reports/variants/eval-ft-onnx.json"
 TARGET_MS = 50
 MODELS = {
     "tfidf": "TF-IDF baseline",
@@ -78,10 +80,11 @@ def table(header: list[str], rows: list[list[str]]) -> str:
 
 
 class Comparison:
-    """The tables of `reports/comparison.md` for one group of companies."""
+    """The tables of a comparison report for one group of companies."""
 
-    def __init__(self, heading: str) -> None:
-        text = section(read("reports/comparison.md"), heading, "reports/comparison.md")
+    def __init__(self, heading: str, path: str = "reports/comparison.md") -> None:
+        self.path = path
+        text = section(read(path), heading, path)
         scores, differences, labels = tables(text)
         self.scores = {row["Model"].strip("`"): row for row in scores}
         self.differences = {row["Difference"]: row for row in differences}
@@ -96,11 +99,11 @@ class Comparison:
         column = "Reading" if score == "Macro F1" else "Reading 2"
         if row[column] != reading:
             sys.exit(
-                f"reports/comparison.md: {name}, {score} now reads '{row[column]}'. "
+                f"{self.path}: {name}, {score} now reads '{row[column]}'. "
                 "Rewrite the sentence about it in scripts/readme_numbers.py."
             )
         value, low, high = found(r"(\S+) \((\S+) to (\S+)\)", row[score], "comparison").groups()
-        if reading == "ft scores higher" and name == "llm minus ft":
+        if reading == f"{name.split(' minus ')[1]} scores higher":
             value, low, high = (flip(value), flip(high), flip(low))
         return f"{value.lstrip('+')} ({low.lstrip('+')} to {high.lstrip('+')})"
 
@@ -278,6 +281,108 @@ def speed() -> str:
     )
 
 
+def variants() -> str:
+    """The int8 copy and the model that reads long filings whole, against the main model."""
+    every = Comparison("All companies", VARIANTS)
+    ft, int8, chunk = every.scores["ft"], every.scores["ft-onnx"], every.scores["ft-chunk"]
+    for score, column in (("Macro F1", "Reading"), ("Micro F1", "Reading 2")):
+        if every.differences["ft-onnx minus ft"][column] != "no clear difference":
+            sys.exit(f"{VARIANTS}: int8 now differs on {score}. Rewrite variants() in this script.")
+    every.difference("ft-chunk minus ft", "Macro F1", "no clear difference")
+    lower = every.difference("ft-chunk minus ft", "Micro F1", "ft scores higher")
+    rows = [
+        [name, row["Macro F1"], row["Micro F1"]]
+        for name, row in (
+            ("Main model", ft),
+            ("Int8 copy", int8),
+            ("Long filings read whole", chunk),
+        )
+    ]
+
+    notes, onnx = read("reports/variants/README.md"), read("benchmarks/onnx.md")
+    files = found(
+        r"^\| Model file \| (\d+ MB) \| \d+ MB \| (\d+ MB) \|", onnx, "benchmarks/onnx.md"
+    )
+    changed = found(
+        r"(\d[\d,]*) of the (\d[\d,]*) test filings get a different set", notes, VARIANTS
+    )
+    full = [
+        int(found(rf"^\| {name} \| \*?\*?(\d+) ms", onnx, "benchmarks/onnx.md")[1])
+        for name in ("ONNX int8", "PyTorch")
+    ]
+    speeds, gaps = (
+        f"Its speed on filings as they are is {NOT_MEASURED}.",
+        ["speed of the int8 copy"],
+    )
+    runs = {
+        key: [run for run in quiet_runs(path) if run["device"] == "cpu"]
+        for key, path in (("ft", "reports/eval-ft.json"), ("int8", INT8_SCORES))
+    }
+    if runs["ft"] and runs["int8"]:
+        sizes = {key: {e["batch_size"]: e for e in run[0]["results"]} for key, run in runs.items()}
+        one = [sizes[key][1]["p50_ms"] for key in ("int8", "ft")]
+        many = [sizes[key][32]["documents_per_second"] for key in ("int8", "ft")]
+        if full[0] <= full[1] or (one[0] < one[1] and many[0] > many[1]):
+            sys.exit("The int8 copy is now faster somewhere. Rewrite variants() in this script.")
+        group = sizes["int8"][32].get("filings_at_once", 32)
+        grouped = f" (the model gets them {group} at a time)" if group < 32 else ""
+        speeds = (
+            f"On filings as they are, the median for one filing is {one[0]:.0f} ms against "
+            f"{one[1]:.0f} ms, and in batches of 32{grouped} it does {many[0]:.1f} filings a second "
+            f"against {many[1]:.1f}."
+        )
+        if all("peak_memory_bytes" in runs[key][0] for key in ("int8", "ft")):
+            peaks = [runs[key][0]["peak_memory_bytes"] / 1e9 for key in ("int8", "ft")]
+            speeds += (
+                f" Its server peaked at {peaks[0]:.2f} GB in that run, against {peaks[1]:.2f} GB."
+            )
+        gaps = []
+
+    windows = found(
+        r"windows of (\d+) tokens that overlap by (\d+)",
+        read("reports/variants/about-ft-chunk.md"),
+        "reports/variants/about-ft-chunk.md",
+    )
+    long_part = section(notes, "Long filings read whole", VARIANTS)
+    long_rows = {row[next(iter(row))]: row for row in tables(long_part)[0]}
+    counts = [
+        [name, long_rows[name]["Main model"], long_rows[name]["Read whole"]]
+        for name in ("Labels missed", "Wrong labels added", "Micro F1")
+    ]
+    long_filings = found(r"^([\d,]+) test filings are too long", long_part, VARIANTS)[1]
+    skipped = found(
+        r"of the (\d+) labels whose section the main model skips, it misses (\d+) instead of (\d+)",
+        long_part,
+        VARIANTS,
+    )
+    added = int(long_rows["Wrong labels added"]["Read whole"]) - int(
+        long_rows["Wrong labels added"]["Main model"]
+    )
+    return (
+        "**Neither replaces the main model.** Each was judged on the validation filings first, and "
+        f"the test split was scored afterwards. Test split, {every.filings()} filings, 95% "
+        "intervals:\n\n"
+        + table(["Version", "Macro F1", "Micro F1"], rows)
+        + f"\n**The int8 copy is smaller, and overall no faster.** Storing the weights as 8-bit numbers takes "
+        f"the model file from {files[1]} to {files[2]}. Its scores show no clear difference, though "
+        f"{changed[1]} of the {changed[2]} test filings get a different set of labels. {speeds} On "
+        f"filings that fill the model it takes {full[0]} ms against {full[1]} ms "
+        "([measured separately](benchmarks/onnx.md)).\n\n"
+        "**Reading long filings whole finds more and adds more.** `predict --long-docs chunk` reads "
+        f"a long filing in windows of {windows[1]} tokens that overlap by {windows[2]}, and each "
+        "label gets its highest probability from any window. The main model reads only the start and the "
+        "end. Macro F1 shows no clear difference, "
+        f"and micro F1 is lower by {lower}. On the {long_filings} long test filings:\n\n"
+        + table(["", "Main model", "Read whole"], counts)
+        + f"\nOf the {skipped[1]} labels whose section the main model skips, it misses "
+        f"{skipped[2]} instead of {skipped[3]}. The price is {added} more wrong labels.\n\n"
+        "Limits of both: neither was measured on an x86 processor, where int8 answers can come out "
+        "a little differently. How much longer reading a filing whole takes was not measured. `serve` reads only the start and end of a long filing, and it gives "
+        "an ONNX copy its filings in [smaller groups](docs/serving.md).\n"
+        + "".join(f"<!-- gap: {gap} -->\n" for gap in gaps)
+    )
+
+
 def llm_run() -> str:
     return read("reports/about-llm.md")
 
@@ -391,6 +496,7 @@ BLOCKS = {
     "comparison": comparison,
     "unseen": unseen,
     "speed": speed,
+    "variants": variants,
     "llm-run": llm_run,
     "errors": errors,
     "data": data,
@@ -411,6 +517,14 @@ SOURCES = {
         "reports/eval-tfidf.json",
         "benchmarks/onnx.md",
         "configs/train.yaml",
+    ],
+    "variants": [
+        VARIANTS,
+        "reports/variants/README.md",
+        "reports/variants/about-ft-chunk.md",
+        "reports/variants/eval-ft-onnx.json",
+        "reports/eval-ft.json",
+        "benchmarks/onnx.md",
     ],
     "llm-run": [ABOUT_LLM],
     "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],
@@ -434,6 +548,8 @@ def fingerprint(name: str) -> str:
         paths += benchmark_files("reports/eval-tfidf.json") + benchmark_files(
             "reports/eval-ft.json"
         )
+    if name == "variants":
+        paths += benchmark_files("reports/eval-ft.json") + benchmark_files(INT8_SCORES)
     for path in paths:
         digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()[:12]
