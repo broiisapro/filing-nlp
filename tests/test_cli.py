@@ -96,6 +96,12 @@ def test_the_corpus_commands_take_a_task(command: str) -> None:
     assert parse(f"{command} --task guidance").task == "guidance"
 
 
+def test_bench_help_says_that_tfidf_can_be_timed(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["bench", "--help"])
+    assert "tfidf" in capsys.readouterr().out
+
+
 def test_splits_match_the_schema() -> None:
     assert cli.SPLITS == schemas.SPLITS
 
