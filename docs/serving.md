@@ -61,7 +61,7 @@ uv run filing-nlp build-corpus --offline --fixtures tests/fixtures/sec --out dat
 uv run filing-nlp bench --model stub --corpus data/fx/corpus.parquet --out artifacts/reports
 ```
 
-With a trained model, give its folder to `--model` in place of `stub`. `train` writes such a folder and `export-onnx` makes an ONNX copy of it, which runs on the CPU only. A guidance model is refused.
+With a trained model, give its folder to `--model` in place of `stub`. The published model [can be downloaded](models.md#the-model-folder) to `artifacts/model`; `train` also writes such a folder, and `export-onnx` makes an ONNX copy of it, which runs on the CPU only. A guidance model is refused.
 
 ### Web page
 
@@ -106,4 +106,4 @@ Downloading a filing that is not saved needs `SEC_USER_AGENT`. The [README](../R
 - Looking an unknown accession number up in SEC's company lists stops after about 15 seconds with 503. Asking again carries on where it stopped, and gives 404 once every list has been read. A request that waits 15 seconds behind another search also gets 503. Retries of a failing download can add to these times.
 - While a download is writing to the same data folder, asking by accession number can fail.
 - The benchmark times the model call only, not cleaning or HTTP.
-- No trained model is committed to the repository.
+- No trained model is committed to the repository. The published one is [downloaded separately](models.md#the-model-folder).
