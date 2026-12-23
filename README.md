@@ -79,7 +79,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ### Two other versions of the encoder
 
-<!-- from-reports:variants eef6879e5160 -->
+<!-- from-reports:variants f42dca34d3d8 -->
 **Neither replaces the main model.** Each was judged on the validation filings first, and the test split was scored afterwards. Test split, 5,782 filings, 95% intervals:
 
 | Version | Macro F1 | Micro F1 |
@@ -88,7 +88,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 | Int8 copy | 0.837 (0.820 to 0.853) | 0.887 (0.881 to 0.893) |
 | Long filings read whole | 0.838 (0.823 to 0.853) | 0.881 (0.876 to 0.887) |
 
-**The int8 copy is smaller, and overall no faster.** Storing the weights as 8-bit numbers takes the model file from 598 MB to 153 MB. Its scores show no clear difference, though 116 of the 5,782 test filings get a different set of labels. On filings as they are, the median for one filing is 68 ms against 75 ms, and in batches of 32 it does 6.5 filings a second against 9.1. Its server peaked at 1.86 GB in that run, against 1.76 GB. On filings that fill the model it takes 154 ms against 135 ms ([measured separately](benchmarks/onnx.md)).
+**The int8 copy is smaller, and overall no faster.** Storing the weights as 8-bit numbers takes the model file from 598 MB to 153 MB. Its scores show no clear difference, though 116 of the 5,782 test filings get a different set of labels. On filings as they are, the median for one filing is 68 ms against 75 ms, and in batches of 32 (the model gets them 8 at a time) it does 6.8 filings a second against 9.1. Its server peaked at 2.14 GB in that run, against 1.76 GB. On filings that fill the model it takes 154 ms against 135 ms ([measured separately](benchmarks/onnx.md)).
 
 **Reading long filings whole finds more and adds more.** `predict --long-docs chunk` reads a long filing in windows of 512 tokens that overlap by 128, and each label gets its highest probability from any window. The main model reads only the start and the end. Macro F1 shows no clear difference, and micro F1 is lower by 0.007 (0.003 to 0.011). On the 2,406 long test filings:
 
