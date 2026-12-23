@@ -16,7 +16,7 @@ All 5,782 test filings. Ranges in brackets are 95% intervals of the difference.
 
 - It may lose less than 1.0 point of macro F1. It loses 0.17 points on validation and none on the test split (+0.08), so it passes. `eval` checks this and fails otherwise.
 - It isn't the same model in every answer: 116 of the 5,782 test filings get a different set of labels.
-- **Use it for its size, not its speed.** The file is 153 MB against 598 MB. On the Mac it was measured on, one filing takes a median of 68 ms against 75 ms, but batches of 32 are slower (6.5 against 9.1 filings a second), and so are [filings that fill the model's 512 tokens](../../benchmarks/onnx.md). A server for it peaks at up to 2.1 GB, against 1.8 GB.
+- **Use it for its size, not its speed.** The file is 153 MB against 598 MB. On the Mac it was measured on, one filing takes a median of 68 ms against 75 ms, but batches of 32, which it gets in groups of 8 to save memory, are slower (6.8 against 9.1 filings a second), and so are [filings that fill the model's 512 tokens](../../benchmarks/onnx.md). A server for it peaks at up to 2.1 GB, against 1.8 GB.
 - Neither its scores nor its speed were measured on an x86 processor.
 
 ## Long filings read whole

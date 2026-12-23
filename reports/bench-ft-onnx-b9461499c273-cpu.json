@@ -1,5 +1,5 @@
 {
-  "measured_at": "2026-12-23T08:57:38Z",
+  "measured_at": "2026-12-23T09:43:49Z",
   "model_version": "ft-onnx-b9461499c273",
   "device": "cpu",
   "seed": 0,
@@ -13,24 +13,26 @@
   "results": [
     {
       "batch_size": 1,
+      "filings_at_once": 1,
       "calls": 200,
       "documents": 200,
-      "p50_ms": 68.08389601064846,
-      "p95_ms": 141.83538124489132,
-      "ms_per_document": 79.26584041444585,
-      "documents_per_second": 12.615774900908695
+      "p50_ms": 67.67691698041745,
+      "p95_ms": 139.93885000236332,
+      "ms_per_document": 78.58083958388306,
+      "documents_per_second": 12.725748481377897
     },
     {
       "batch_size": 32,
+      "filings_at_once": 8,
       "calls": 20,
       "documents": 640,
-      "p50_ms": 4911.514416991849,
-      "p95_ms": 5007.691218391119,
-      "ms_per_document": 153.24201054686455,
-      "documents_per_second": 6.525625684702038
+      "p50_ms": 4740.5684374971315,
+      "p95_ms": 4876.765885409259,
+      "ms_per_document": 147.86844636259957,
+      "documents_per_second": 6.7627680184575905
     }
   ],
-  "peak_memory_bytes": 1859321856,
+  "peak_memory_bytes": 2136080384,
   "peak_memory_scope": "serving process, peak resident memory, after answering the sample filings over HTTP in requests of up to 32",
   "machine": {
     "system": "Darwin 27.3.0",
@@ -49,14 +51,14 @@
   },
   "load_average": {
     "before": [
-      4.42822265625,
-      19.3876953125,
-      24.51806640625
+      4.3046875,
+      27.0654296875,
+      27.84716796875
     ],
     "after": [
-      6.125,
-      14.7236328125,
-      21.912109375
+      5.42431640625,
+      19.7177734375,
+      24.80126953125
     ]
   },
   "busy": false
