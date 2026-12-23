@@ -1,4 +1,4 @@
 - Version `ft-onnx-b9461499c273`: the fine-tuned model `ft-1f059078fd2e` with its weights rounded to 8-bit numbers, run by ONNX Runtime on the CPU. It uses the thresholds of the original.
-- **Decided on validation, before the test split:** it may be used where size or speed matters. It loses 0.17 points of macro F1 there, and the limit was set at 1.0 beforehand.
+- **Decided on validation, before the test split:** it may be used in place of the original. It loses 0.17 points of macro F1 there, and the limit was set at 1.0 beforehand.
+- **The reason to use it is its size:** the model file is 153 MB against 598 MB. On the Mac it was measured on it is not faster overall, and its server doesn't use less memory: see [the speed measurements](../../benchmarks/onnx.md) and [the record of its speed test](../bench-ft-onnx-b9461499c273-cpu.json).
 - The predictions were made on an ARM processor. On other processors the rounding can come out a little differently, and that was not checked for this version.
-- This page says nothing about its speed.
