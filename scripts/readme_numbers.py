@@ -23,6 +23,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -167,34 +168,43 @@ def unseen() -> str:
     )
 
 
-def measured_speed() -> list[tuple[str, str, str]]:
-    """(device, milliseconds, per second) from benchmarks of the model run on a quiet machine."""
-    version = json.loads(read("reports/eval-ft.json"))["model_version"]
-    rows = []
+def quiet_runs(scores: str) -> list[dict[str, Any]]:
+    """Benchmarks of the model scored in `scores`, leaving out those run on a busy machine."""
+    version = json.loads(read(scores))["model_version"]
+    runs = []
     for path in sorted((ROOT / "reports").glob(f"bench-{version}-*.json")):
-        bench = json.loads(path.read_text(encoding="utf-8"))
-        if bench["busy"] or not bench.get("load_average"):
-            continue
-        sizes = {entry["batch_size"]: entry for entry in bench["results"]}
-        rows.append(
-            (
-                f"{bench['machine']['processor']} ({bench['device']})",
-                f"{sizes[1]['p50_ms']:.0f} ms",
-                f"{sizes[32]['documents_per_second']:.0f}",
-            )
-        )
-    return rows
+        run = json.loads(path.read_text(encoding="utf-8"))
+        if not run["busy"] and run.get("load_average"):
+            runs.append(run)
+    return runs
+
+
+def timing(run: dict[str, Any]) -> list[str]:
+    """Median milliseconds for one filing, and filings a second in batches of 32."""
+    sizes = {entry["batch_size"]: entry for entry in run["results"]}
+    one = NOT_MEASURED
+    if 1 in sizes:
+        ms = sizes[1]["p50_ms"]
+        one = f"{ms:.0f} ms" if ms >= 10 else f"{ms:.1f} ms"
+    many = f"{sizes[32]['documents_per_second']:.0f}" if 32 in sizes else NOT_MEASURED
+    return [one, many]
 
 
 def speed() -> str:
     cost, split = llm_cost()
-    measured = measured_speed()
-    encoder = measured or [("", NOT_MEASURED, NOT_MEASURED)]
-    rows = [[MODELS["tfidf"], NOT_MEASURED, NOT_MEASURED, "no API fee"]]
-    rows += [
-        [f"{MODELS['ft']}{f', {device}' if device else ''}", ms, rate, "no API fee"]
-        for device, ms, rate in encoder
-    ]
+    runs = {
+        "tfidf": quiet_runs("reports/eval-tfidf.json"),
+        "ft": quiet_runs("reports/eval-ft.json"),
+    }
+    rows, gaps = [], []
+    for key, name in (("tfidf", "TF-IDF baseline"), ("ft", "fine-tuned model")):
+        if not runs[key]:
+            rows.append([MODELS[key], NOT_MEASURED, NOT_MEASURED, "no API fee"])
+            gaps.append(f"speed of the {name}")
+        rows += [
+            [f"{MODELS[key]}, {run['device'].upper()}", *timing(run), "no API fee"]
+            for run in runs[key]
+        ]
     rows.append([MODELS["llm"], "not compared", "not compared", cost])
     text = table(
         [
@@ -205,15 +215,27 @@ def speed() -> str:
         ],
         rows,
     )
-    gaps = []
-    if not measured:
-        gaps.append("speed of the fine-tuned model")
-    gaps += ["speed of the TF-IDF baseline", "memory used while serving"]
+    machines = dict.fromkeys(
+        f"{run['machine']['processor']}, {run['machine']['cores']} cores, "
+        f"{run['machine']['memory_gb']:g} GB, over {run['text_characters']['documents']} test "
+        f"filings, {run['measured_at'][:10]}"
+        for run in runs["tfidf"] + runs["ft"]
+    )
+    if machines:
+        text += f"\nMeasured on {'; and on '.join(machines)}.\n"
+    memory = next((run for run in runs["ft"] if "peak_memory_bytes" in run), None)
+    if memory is None:
+        text += f"\nMemory used while serving: {NOT_MEASURED}.\n"
+        gaps.append("memory used while serving")
+    else:
+        text += (
+            f"\nPeak memory of the fine-tuned model on {memory['device'].upper()}: "
+            f"{memory['peak_memory_bytes'] / 1e9:.2f} GB ({memory['peak_memory_scope']}).\n"
+        )
     return (
         text
-        + f"\nMemory used while serving: {NOT_MEASURED}.\n\n"
-        + f"The LLM's cost ({split} for the whole test split) is what the same tokens would cost at "
-        "API prices, not money paid. It leaves out the tokens its command-line client adds. No "
+        + f"\nThe LLM's cost ({split} for the whole test split) is what the same tokens would cost "
+        "at API prices, not money paid. It leaves out the tokens its command-line client adds. No "
         "speed is claimed for it.\n" + "".join(f"<!-- gap: {gap} -->\n" for gap in gaps)
     )
 
@@ -345,7 +367,12 @@ SOURCES = {
     "result": [COMPARISON],
     "comparison": [COMPARISON, ABOUT_LLM],
     "unseen": [COMPARISON],
-    "speed": [ABOUT_LLM, "reports/eval-ft.json", "reports/bench-*.json"],
+    "speed": [
+        ABOUT_LLM,
+        "reports/eval-ft.json",
+        "reports/eval-tfidf.json",
+        "reports/bench-*.json",
+    ],
     "llm-run": [ABOUT_LLM],
     "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],
     "data": [
