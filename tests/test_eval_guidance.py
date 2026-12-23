@@ -21,7 +21,7 @@ from filing_nlp.labeling.model_labels import FILE_NAME, read_model_labels
 KEYS = tuple(LABELS)
 
 
-def test_the_scores_match_an_example_worked_given() -> None:
+def test_the_scores_match_a_worked_example() -> None:
     """Ten releases, three labels.
 
               up  down  none  no answer | given
@@ -300,7 +300,7 @@ def test_the_page_says_that_a_language_model_made_the_labels(tmp_path: Path) -> 
     top = page[: page.index("| Model |")]
     assert "A language model made these labels, not a person." in top
     assert "Same label as a language model" in page
-    assert "No person has checked them." in page
+    assert "No person has checked the labels." in page
     for wrong in ("gold", "human", "by hand", "one person's reading"):
         assert wrong not in page.lower()
 

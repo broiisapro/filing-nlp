@@ -210,15 +210,17 @@ def _how_made(made: Mapping[str, Any]) -> list[str]:
     return [
         "## How the labels were made",
         "",
-        "Two passes of a language model labelled every release, neither seeing the other's "
-        "answer. Where they differed, a third reading saw both and settled it.",
+        "Two language models each labelled every release, neither seeing the other's answer. "
+        "Where they differed, the first of them read the release again with both answers and "
+        "settled it.",
         "",
         f"- The two passes gave the same label for {releases - settled} of {releases} releases "
         f"({1 - settled / releases:.1%}). Cohen's kappa between them is {kappa}.",
         f"- {settled} releases were settled: {taken['first']} as the first pass had it, "
         f"{taken['second']} as the second had it, {taken['neither']} as neither.",
         "- Two language models can make the same mistake, so their agreement doesn't show that "
-        "the labels are right. No person has checked them.",
+        "the labels are right. The one that settled had given one of the two answers, so it may "
+        "lean towards its own. No person has checked the labels.",
         "",
         "Rows are the first pass, columns the second.",
         "",

@@ -127,7 +127,7 @@ def test_the_committed_list_is_the_one_first_drawn() -> None:
 def test_training_leaves_out_exactly_the_listed_releases() -> None:
     """The list that training is told to leave out is the list that gets labels to score by."""
     config = yaml.safe_load((ROOT / "configs" / "train-guidance.yaml").read_text())
-    left_out = ROOT / (config.get("test_releases") or config["gold"])
+    left_out = ROOT / config["test_releases"]
     listed = release_list.read_sample(ROOT / "data" / "labels" / release_list.LIST_NAME)
     assert release_list.read_sample(left_out) == listed
     labels = ROOT / "data" / "labels" / FILE_NAME

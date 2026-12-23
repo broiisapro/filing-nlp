@@ -1,7 +1,8 @@
 """Labels for the listed test releases, made by a language model.
 
-Two passes labelled every release on their own. Where they did not agree on a label, a third
-reading saw both answers and settled it. One line per release, in the order of the list.
+Two passes, each by another model, labelled every release on their own. Where they did not agree
+on a label, a third reading, by the model of the first pass, saw both answers and settled it. One
+line per release, in the order of the list.
 
 The labels are for scoring only. They say what a language model makes of a release, which may
 not be what a person would.
