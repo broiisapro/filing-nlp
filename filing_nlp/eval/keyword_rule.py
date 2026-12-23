@@ -1,7 +1,8 @@
 """A keyword rule for the guidance task: the simple method that a model has to beat.
 
-It was written from press releases of the training split, before the listed test releases had
-any label, and is not adjusted afterwards: its answers for them are committed beside the labels.
+It was written from press releases of the training split and committed before any label of the
+listed test releases had been looked at. It is not adjusted afterwards: its answers for them are
+committed beside the labels.
 
 It reads one sentence at a time. The first one that says "raises" or "lowers" near "guidance",
 "outlook" or "forecast" decides. Without one, a sentence that says "reaffirms" makes the release

@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +13,9 @@ from sklearn.metrics import cohen_kappa_score, f1_score
 from test_labeling import press_releases
 
 from filing_nlp.cli import main
-from filing_nlp.eval import keyword_rule, ledger
+from filing_nlp.eval import guidance, keyword_rule, ledger
 from filing_nlp.eval.agreement import NO_ANSWER, agreement
+from filing_nlp.eval.metrics import BOOTSTRAP_SEED
 from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS
 from filing_nlp.labeling.model_labels import FILE_NAME, read_model_labels
@@ -401,3 +403,27 @@ def test_the_committed_labels_are_the_default(
     command = ["eval", "--task", "guidance", "--models", "most-common", "--out"]
     assert main([*command, str(tmp_path / "out")]) == 0
     assert report(tmp_path, "most-common")["labelled_by"] == "language model"
+
+
+def rounded(scores: Any) -> Any:
+    """The last digits may differ from one computer to another."""
+    return json.loads(json.dumps(scores), parse_float=lambda digits: round(float(digits), 9))
+
+
+def test_the_committed_report_comes_from_the_committed_files() -> None:
+    """The scores are worked out again from the labels, and the page from the scores."""
+    reports = Path(__file__).resolve().parents[1] / "reports"
+    given = guidance.read_given(keyword_rule.FOLDER / FILE_NAME, None)
+    models = [guidance.most_common(given), guidance.by_keywords(given.accessions)]
+    written = {}
+    for model in models:
+        path = reports / f"eval-guidance-{model.name}.json"
+        written[model.name] = saved = json.loads(path.read_text())
+        assert (saved["model_version"], saved["labels_sha256"]) == (model.version, given.sha256)
+        scores = asdict(agreement(given.labels, model.answers, KEYS))
+        assert rounded({name: saved[name] for name in scores}) == rounded(scores)
+    made = json.loads((reports / "guidance-labels.json").read_text())
+    again = guidance.passes(given.made, BOOTSTRAP_SEED)
+    assert rounded({name: made[name] for name in again}) == rounded(again)
+    page = (reports / "comparison-guidance.md").read_text()
+    assert page == guidance.render(written, made)

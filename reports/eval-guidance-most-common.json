@@ -1,0 +1,125 @@
+{
+  "task": "guidance",
+  "model": "most-common",
+  "model_version": "always-initiated",
+  "releases": 300,
+  "drawn": 300,
+  "practice": false,
+  "labelled_by": "language model",
+  "labels_sha256": "83b90ff3ae946821946dd0b560c70825d8f26d3f8ab76e0ceb9f81ca6c37615b",
+  "time": "2026-12-23T16:37:42+00:00",
+  "commit": "cc76c2bd2b81614d83147c9da41c1f940ba0e3b1",
+  "uncommitted_changes": false,
+  "test_runs": 1,
+  "bootstrap": {
+    "samples": 1000,
+    "seed": 13,
+    "level": 0.95
+  },
+  "abstained": 0,
+  "documents": 300,
+  "accuracy": {
+    "value": 0.3,
+    "low": 0.24666666666666667,
+    "high": 0.35333333333333333
+  },
+  "macro_f1": {
+    "value": 0.09230769230769231,
+    "low": 0.07914438502673797,
+    "high": 0.10443349753694582
+  },
+  "kappa": {
+    "value": 0.0,
+    "low": 0.0,
+    "high": 0.0
+  },
+  "per_label": {
+    "raised": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 77,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 77
+    },
+    "lowered": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 13,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 13
+    },
+    "maintained": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 48,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 48
+    },
+    "initiated": {
+      "precision": 0.3,
+      "recall": 1.0,
+      "f1": 0.46153846153846156,
+      "support": 90,
+      "true_positives": 90,
+      "false_positives": 210,
+      "false_negatives": 0
+    },
+    "none": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 72,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 72
+    }
+  },
+  "table": {
+    "raised": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 77,
+      "none": 0,
+      "no answer": 0
+    },
+    "lowered": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 13,
+      "none": 0,
+      "no answer": 0
+    },
+    "maintained": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 48,
+      "none": 0,
+      "no answer": 0
+    },
+    "initiated": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 90,
+      "none": 0,
+      "no answer": 0
+    },
+    "none": {
+      "raised": 0,
+      "lowered": 0,
+      "maintained": 0,
+      "initiated": 72,
+      "none": 0,
+      "no answer": 0
+    }
+  }
+}

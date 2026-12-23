@@ -305,8 +305,8 @@ def render(
     if KEYWORD_RULE in scored:
         lines += [
             f'`{KEYWORD_RULE}` looks for wording such as "raises guidance". It was written from '
-            "releases of the training split and committed with its answers before these releases "
-            "had labels.",
+            "releases of the training split and committed with its answers before any of these "
+            "labels had been looked at. The labelling had started seconds earlier.",
             "",
         ]
     if made:
