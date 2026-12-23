@@ -28,9 +28,12 @@ from typing import Any
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+# A block opens with its name, a mark of the files it was written from and a mark of its text.
 BLOCK = re.compile(
-    r"<!-- from-reports:([a-z-]+)(?: ([0-9a-f]+))? -->\n(.*?)<!-- /from-reports -->", re.DOTALL
+    r"<!-- from-reports:([a-z-]+)(?: ([0-9a-f]+))?(?: ([0-9a-f]+))? -->\n(.*?)<!-- /from-reports -->",
+    re.DOTALL,
 )
+SOURCE, WRITTEN, BODY = 2, 3, 4  # groups of BLOCK
 # Names with digits in them that are not figures.
 NOT_FIGURES = ("8-K/A", "8-K", "Python 3.12", "F1")
 NOT_MEASURED = "not measured yet"
@@ -555,6 +558,10 @@ def fingerprint(name: str) -> str:
     return digest.hexdigest()[:12]
 
 
+def text_mark(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
+
+
 def blocks_of(text: str) -> list[re.Match[str]]:
     matches = list(BLOCK.finditer(text))
     names = [match[1] for match in matches]
@@ -568,8 +575,9 @@ def render(text: str) -> str:
 
     def block(match: re.Match[str]) -> str:
         name = match[1]
-        opening = f"<!-- from-reports:{name} {fingerprint(name)} -->\n"
-        return opening + BLOCKS[name]() + "<!-- /from-reports -->"
+        body = BLOCKS[name]()
+        opening = f"<!-- from-reports:{name} {fingerprint(name)} {text_mark(body)} -->\n"
+        return opening + body + "<!-- /from-reports -->"
 
     blocks_of(text)
     return BLOCK.sub(block, text)
@@ -577,7 +585,7 @@ def render(text: str) -> str:
 
 def behind(text: str) -> list[str]:
     """The blocks whose files have changed since they were written."""
-    return [match[1] for match in blocks_of(text) if match[2] != fingerprint(match[1])]
+    return [match[1] for match in blocks_of(text) if match[SOURCE] != fingerprint(match[1])]
 
 
 def outside(text: str) -> str:
@@ -597,7 +605,10 @@ def problems(text: str) -> list[str]:
     result = []
     stale = behind(text)
     for match in blocks_of(text):
-        name, body = match[1], match[3]
+        name, body = match[1], match[BODY]
+        if match[WRITTEN] != text_mark(body):
+            # Also for a block that is behind, which cannot be compared with its files.
+            result.append(f"block {name} is not the text the script wrote: run it again")
         if name in stale:
             continue
         expected = BLOCKS[name]()
@@ -613,20 +624,14 @@ def problems(text: str) -> list[str]:
     return result
 
 
-def self_test(text: str) -> int:
-    """Change one digit of every number in turn, and require the check to fail each time."""
-    if problems(text):
-        sys.exit("self-test: the README must pass the check before numbers are edited")
+def uncaught_edit(text: str) -> tuple[str | None, int]:
+    """Change one digit of every number in turn. The first edit the check lets through, if any."""
     code = [m.span() for m in re.finditer(r"^```.*?^```$", text, re.MULTILINE | re.DOTALL)]
     code += [m.span() for m in re.finditer(r"`[^`\n]*`|\]\([^)\s]*\)|<!--.*?-->", text)]
-    stale = behind(text)
-    blocks = [m.span(3) for m in blocks_of(text) if m[1] not in stale]
-    skipped = [m.span(3) for m in blocks_of(text) if m[1] in stale]
+    blocks = [m.span(BODY) for m in blocks_of(text)]
     checked = 0
     for match in re.finditer(r"\d+", text):
         at = match.start()
-        if any(start <= at < end for start, end in skipped):
-            continue
         in_block = any(start <= at < end for start, end in blocks)
         if not in_block and any(start <= at < end for start, end in code):
             continue
@@ -636,9 +641,22 @@ def self_test(text: str) -> int:
         except SystemExit:
             caught = True
         if not caught:
-            sys.exit(f"self-test: editing {match[0]!r} near {text[at - 30 : at + 30]!r} passed")
+            return f"editing {match[0]!r} near {text[at - 30 : at + 30]!r} passed", checked
         checked += 1
-    print(f"self-test: each of {checked} edited numbers failed the check")
+    return None, checked
+
+
+def self_test(text: str) -> int:
+    """An edited number must fail the check, also when its block is behind its files."""
+    # The same README with every block marked as written from other files.
+    old = BLOCK.sub(lambda m: m[0].replace(f" {m[SOURCE]} ", f" {'0' * 12} ", 1), text)
+    for case, readme in (("", text), (", with every block behind its files", old)):
+        if problems(readme):
+            sys.exit("self-test: the README must pass the check before numbers are edited")
+        passed, checked = uncaught_edit(readme)
+        if passed:
+            sys.exit(f"self-test{case}: {passed}")
+        print(f"self-test: each of {checked} edited numbers failed the check{case}")
     return 0
 
 
