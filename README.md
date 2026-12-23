@@ -127,7 +127,7 @@ Limits of both: neither was measured on an x86 processor, where int8 answers can
 - Only the main document of a filing is read, not its exhibits.
 - The LLM baseline was asked once per filing, with no examples and no tuning of its prompt on the test split. Another prompt or run may score differently.
 - The encoder's settings were compared on one run each, so small differences between them mean little.
-<!-- from-reports:retraining 4de3b79868c4 0360528877eb -->
+<!-- from-reports:retraining c247187749fb 0360528877eb -->
 - Retraining does not reproduce the published model exactly: a repeat of the same training on the same Mac gave 0.849 macro-F1 on validation, and the published model has 0.856.
 <!-- /from-reports -->
 
@@ -265,10 +265,17 @@ No trained model is in the repository, so both commands above use a stub: its an
 The trained model, `ft-1f059078fd2e`, is [published on Hugging Face](https://huggingface.co/broiisapro/filing-nlp-8k-topics). This downloads it into `artifacts/model`:
 
 ```bash
+# The weights, model.safetensors, are 598 MB.
 uv run hf download broiisapro/filing-nlp-8k-topics --local-dir artifacts/model
 ```
 
-Then give the API `--model artifacts/model` in place of `stub`, and add the same option to the end of the web page's command. A model folder that you trained works the same way. Try the accession number `0000004977-20-000088` on the page, one of the filings committed for tests. Leave `SEC_USER_AGENT` unset for this, or a filing that is not among them is downloaded from SEC into `tests/fixtures/sec`. [More about the demo and the API](docs/serving.md).
+Running that line again after a broken download starts the weights from the beginning. On a slow or unsteady connection, fetch the weights with this line after it. Run it again after a stop, and it goes on from where it was:
+
+```bash
+curl -fL -C - -o artifacts/model/model.safetensors https://huggingface.co/broiisapro/filing-nlp-8k-topics/resolve/main/model.safetensors
+```
+
+Then give the API `--model artifacts/model` in place of `stub`, and add the same option to the end of the web page's command. The first start of this model can take longer than the pause in those lines, so wait until the server says it is running before you send a request. A model folder that you trained works the same way. Try the accession number `0000004977-20-000088` on the page, one of the filings committed for tests. Leave `SEC_USER_AGENT` unset for this, or a filing that is not among them is downloaded from SEC into `tests/fixtures/sec`. [More about the demo and the API](docs/serving.md).
 
 ## Settings
 

@@ -109,8 +109,11 @@ Some uses need more than a fresh clone has. `train` needs `data/corpus.parquet` 
 The trained model, `ft-1f059078fd2e`, is [published on Hugging Face](https://huggingface.co/broiisapro/filing-nlp-8k-topics) under Apache-2.0, as a folder of this kind. From the root of the repository, after `uv sync`, this downloads it:
 
 ```bash
+# The weights, model.safetensors, are 598 MB.
 uv run hf download broiisapro/filing-nlp-8k-topics --local-dir artifacts/model
 ```
+
+Running it again after a broken download starts the weights from the beginning; the [README](../README.md#try-it) has a line that resumes them.
 
 `predict`, `export-onnx`, `serve` and `bench` then take `--model artifacts/model`. The folder holds these files:
 
