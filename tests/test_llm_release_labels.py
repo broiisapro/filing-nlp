@@ -13,10 +13,13 @@ import pytest
 from test_llm_provider import CLIENT
 
 from filing_nlp.corpus import guidance
+from filing_nlp.labeling import release_list
 from filing_nlp.llm import release_labels, silver
 from filing_nlp.llm.provider import LIMIT_REACHED
 from filing_nlp.llm.recordings import read_folder
 
+ROOT = Path(__file__).resolve().parents[1]
+COMMITTED = ROOT / "recordings" / "release-labels"
 YEARS = [2019] * 3 + [2023] * 2 + [2024] * 6 + [2025] * 4
 LISTED = [5, 6, 7, 11]  # places in YEARS of the releases on the list
 
@@ -406,3 +409,37 @@ def test_the_two_passes_must_be_two_models(
 )
 def test_reading_an_answer(reply: str, expected: tuple[str, str] | None) -> None:
     assert release_labels.parse_reply(reply) == expected
+
+
+def committed(step: str, prompt_hash: str) -> tuple[dict[str, tuple[str, str] | None], set[str]]:
+    """The answers of one step in the repository, and the models that gave them."""
+    records, cut_short = read_folder(COMMITTED / step)
+    assert not cut_short
+    assert {record.prompt_hash for record in records} == {prompt_hash}
+    assert not any(record.made_up for record in records)
+    assert len({record.accession for record in records}) == len(records)
+    assert not any("@" in record.answer or "/Users/" in record.answer for record in records)
+    said = {record.accession: release_labels.parse_reply(record.answer) for record in records}
+    return said, {record.model for record in records}
+
+
+def test_the_committed_answers_cover_the_listed_releases() -> None:
+    """Turning them into labels needs the releases' text, which is not in the repository."""
+    listed = set(
+        release_list.read_sample(ROOT / "data" / "labels" / release_list.LIST_NAME).accessions
+    )
+    asked, settle = release_labels.load_prompts()
+
+    first, one = committed("first", asked.hash)
+    second, other = committed("second", asked.hash)
+    third, _ = committed("settled", settle.hash)
+
+    assert set(first) == set(second) == listed
+    assert len(one) == len(other) == 1 and one != other
+    agreed = {
+        accession
+        for accession in listed
+        if (a := first[accession]) and (b := second[accession]) and a[0] == b[0]
+    }
+    assert set(third) == listed - agreed
+    assert None not in third.values()
