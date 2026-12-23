@@ -342,9 +342,7 @@ def render(
 
 def run(args: argparse.Namespace) -> int:
     """Called by `eval`, which reports errors."""
-    # `--gold` is the former name of `--labels`.
-    chosen = getattr(args, "labels", None) or getattr(args, "gold", None)
-    given = read_given(Path(chosen or keyword_rule.FOLDER / FILE_NAME), args.limit)
+    given = read_given(Path(args.labels or keyword_rule.FOLDER / FILE_NAME), args.limit)
 
     def load(name: str) -> Labels | None:
         if name == MOST_COMMON:

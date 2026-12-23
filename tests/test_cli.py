@@ -107,8 +107,9 @@ def test_the_guidance_labels_are_an_option_of_eval(capsys: pytest.CaptureFixture
         assert word not in text
 
 
-def test_the_former_name_of_the_labels_option_still_works() -> None:
-    assert parse("eval --task guidance --models keyword-rule --gold x.jsonl").labels == "x.jsonl"
+def test_the_former_name_of_the_labels_option_is_refused() -> None:
+    with pytest.raises(SystemExit):
+        parse("eval --task guidance --models keyword-rule --gold x.jsonl")
 
 
 def test_bench_help_says_that_tfidf_can_be_timed(capsys: pytest.CaptureFixture[str]) -> None:
