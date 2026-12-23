@@ -1,6 +1,8 @@
 """`filing-nlp ask`: passages, answers and the check of their quotes. No real model is called."""
 
+import hashlib
 import json
+import re
 import shutil
 import threading
 from collections.abc import Iterator
@@ -313,3 +315,22 @@ def test_an_index_that_does_not_hold_the_filings_words_is_refused(
 
     assert "build it again" in capsys.readouterr().err
     assert server.seen == []  # nothing is paid for before the passages are checked
+
+
+def test_the_committed_answers_are_one_for_each_set_question() -> None:
+    """A change of the prompt or of a question would leave nothing to replay without a key."""
+    root = Path(__file__).parents[1]
+    lines = (root / "tests" / "fixtures" / "retrieval_questions.jsonl").read_text("utf-8")
+    questions = [json.loads(line)["question"] for line in lines.splitlines()]
+    records, cut_short = read_folder(root / ask.DEFAULT_FOLDER)
+
+    assert cut_short == []
+    assert sorted(record.accession for record in records) == sorted(
+        "q-" + hashlib.sha256(question.encode()).hexdigest()[:16] for question in questions
+    )
+    assert {record.prompt_hash for record in records} == {ask.load_prompt().hash}
+    assert len({record.model for record in records}) == 1
+    assert not any(record.made_up for record in records)
+    # The repository is public: no address and no path of the machine that made them.
+    saved = "".join(record.model_dump_json() for record in records)
+    assert re.findall(r"[\w.+-]+@[\w-]+\.\w+|/Users/|/home/", saved) == []
