@@ -11,7 +11,7 @@ A web page (Streamlit) does the same for one text or one filing at a time.
 
 ## How it works
 
-**One model, loaded once.** `--model` takes a saved model folder or `stub`. The stub gives every text the same answer, "earnings results", so the API can be tried without training anything. Weights load from safetensors only. A model that cannot be loaded stops the command before the server starts.
+**One model, loaded once.** `--model` takes a saved model folder, its [ONNX export](models.md#long-filings-and-onnx) or `stub`. The stub gives every text the same answer, "earnings results", so the API can be tried without training anything. Weights load from safetensors or ONNX files only. A model that cannot be loaded stops the command before the server starts.
 
 **The same cleaning as the corpus.** A pasted text goes through `clean_text`, and a filing's HTML through `clean_html`, so the model sees input shaped like what it learned from. Item headings in your text are removed. If nothing is left, the answer has no probabilities and no labels. The reply includes the cleaned text.
 
@@ -59,7 +59,7 @@ uv run filing-nlp build-corpus --offline --fixtures tests/fixtures/sec --out dat
 uv run filing-nlp bench --model stub --corpus data/fx/corpus.parquet --out artifacts/reports
 ```
 
-With a trained model, give its folder to `--model` in place of `stub`.
+With a trained model, give its folder to `--model` in place of `stub`. `train` writes such a folder and `export-onnx` makes an ONNX copy of it, which runs on the CPU only. A guidance model is refused.
 
 ### Web page
 
@@ -98,6 +98,7 @@ Downloading a filing that is not saved needs `SEC_USER_AGENT`. The [README](../R
 
 - There is no authentication and no rate limit. The server listens on this machine only, unless `--host` says otherwise. Do not expose it to the internet as it is.
 - The model takes one request at a time.
+- A long filing is read by its start and end only. There is no `--long-docs` here.
 - A filing is found only if it is saved already, or belongs to a company in the universe or to the one named by the first ten digits of its number.
 - One wait for SEC longer than 10 seconds fails the request with 503.
 - Looking an unknown accession number up in SEC's company lists stops after about 15 seconds with 503. Asking again carries on where it stopped, and gives 404 once every list has been read. A request that waits 15 seconds behind another search also gets 503. Retries of a failing download can add to these times.
