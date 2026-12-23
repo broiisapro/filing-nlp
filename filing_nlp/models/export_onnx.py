@@ -82,7 +82,8 @@ def export(source: Path | str, out: Path | str, int8: bool) -> Path:
             raise RuntimeError(f"the export differs from PyTorch by {difference}")
         target = folder / artifact.ONNX_FILE
         if int8:
-            quantize_dynamic(plain, target, weight_type=QuantType.QInt8)
+            # One scale per channel: with one per matrix the answers drift about twice as far.
+            quantize_dynamic(plain, target, weight_type=QuantType.QInt8, per_channel=True)
         else:
             plain.rename(target)
     artifact.finish_onnx(
