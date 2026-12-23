@@ -58,10 +58,14 @@ SECTION_TITLES = {
 # capitals, or alone on a line.
 _ORDINARY = {"1.03", "2.06", "6.06", "8.01"}
 
-_CODE = re.compile(r"items?(?:nos?\.?|numbers?)?[^a-z0-9]{0,4}[1-9]\.0[1-9](?!\d)")
+# Not "significant items: $(2.02) per share".
+_CODE = re.compile(r"items?(?:nos?\.?|numbers?)?[^a-z0-9$]{0,4}[1-9]\.0[1-9](?!\d)")
 # The rest of a heading like "Items 2.02 and 7.01" that was only partly removed.
 _LEFT_OVER = re.compile(r"^\W*(?:and|or|&)\s*[1-9]\.0[1-9](?!\d)", re.IGNORECASE | re.MULTILINE)
 _NUMBERED_LINE = re.compile(r"^\W*[1-9]\.0[1-9](?!\d)(.*)$", re.MULTILINE)
+_NUMBER_AND_LETTER = re.compile(r"^\W*[1-9]\.0[1-9]\s*\([a-f]\)", re.MULTILINE)
+# Item 7.01 is named after this regulation.
+_REGULATION_FD = re.compile(r"\breg(?:ulation)?\W{0,3}(?:fd|fair\s+disclosure)\b", re.IGNORECASE)
 # Items 5.02 and 9.01 number their paragraphs with these.
 _LETTER = re.compile(r"^\W*\([a-f]\)", re.MULTILINE)
 _INVISIBLE = re.compile(r"[\s\u200b-\u200f\u2060\ufeff\u00ad]+")
@@ -96,7 +100,8 @@ def find_traces(text: str) -> list[str]:
     found = [match.group() for match in _CODE.finditer(solid)]
 
     found += [match.group().strip() for match in _LEFT_OVER.finditer(text)]
-    found += [match.group().strip() for match in _LETTER.finditer(text)]
+    for pattern in (_LETTER, _NUMBER_AND_LETTER, _REGULATION_FD):
+        found += [match.group().strip() for match in pattern.finditer(text)]
     starts = tuple(_letters(title)[:10] for title in OFFICIAL_TITLES.values())
     for match in _NUMBERED_LINE.finditer(text):
         if _letters(match[1]).startswith(starts):

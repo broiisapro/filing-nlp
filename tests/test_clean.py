@@ -288,6 +288,13 @@ def test_offline_client_and_folder_agree() -> None:
         "TABLE OF CONTENTS\nITEM 5.07. SUBMISSION OF MATTERS TO A VOTE OF SECURITY HOLDERS. 3\n"
         "SIGNATURES 5\nTable of Contents\n"
         "ITEM 5.07. SUBMISSION OF MATTERS TO A VOTE OF SECURITY HOLDERS.",
+        # The number again, with the letters of the paragraphs.
+        "Item 5.02. Departure of Directors or Certain Officers\n5.02(b), (c) and (e)",
+        "Item 5.02. Departure of Directors or Certain Officers\n5.02(e).",
+        # Other words for "Other Events".
+        "Item 8.01 Other Event.",
+        "Item 8.01. Other Items.",
+        "Item 8.01\nOther Information.",
     ],
 )
 @pytest.mark.parametrize("between", ["\n", " "])
@@ -302,9 +309,77 @@ def test_a_paragraph_letter_without_its_first_bracket_goes() -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "We use our website to meet our disclosure obligations under Regulation FD. Look there.",
+            "We use our website to meet our disclosure obligations. Look there.",
+        ),
+        (
+            "This is no admission that anything here must be disclosed solely by reason of "
+            "Regulation FD.",
+            "This is no admission that anything here must be disclosed solely by reason.",
+        ),
+        (
+            "It is a channel for purposes of the SEC’s Regulation Fair Disclosure (Reg. FD). "
+            "Investors should look there.",
+            "It is a channel for purposes. Investors should look there.",
+        ),
+        (
+            "The following information is furnished pursuant to Regulation FD. Orders rose 5%.",
+            "Orders rose 5%.",
+        ),
+        ("Regulation\nFD applies.\nOrders rose.", "applies.\nOrders rose."),
+    ],
+)
+def test_the_regulation_that_names_an_item_goes(text: str, expected: str) -> None:
+    assert clean_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The U.S. Federal Trade Commission filed a complaint on May 16.\nWe disagree with it.",
+        "The plan was filed on May 12, Commission File No. 333-253077, and is included here.",
+        "We changed our segments, as shown in our\nForm 8-K\nof May 1.\nSales did not change.",
+    ],
+)
+def test_text_without_a_heading_is_not_taken_for_a_cover_page(text: str) -> None:
+    """Text sent to the API often has no heading, and once these came back empty."""
+    assert clean_text(text) == text
+
+
+def test_the_commission_that_filed_is_not_a_cover_page() -> None:
+    before = "The Federal Trade Commission filed a complaint."
+    assert clean_text(f"{before}\nItem 8.01 Other Events\nWe disagree.") == (
+        f"{before}\nWe disagree."
+    )
+
+
+def test_a_cover_page_without_a_heading_after_it_goes() -> None:
+    cover = "FORM 8-K\nCommission File Number 1-2\nIndicate by check mark if it applies"
+    assert clean_text(f"{cover}\nOn May 1, we met.") == "On May 1, we met."
+
+
+def test_the_word_signature_alone_on_a_line_goes() -> None:
+    contents = "TABLE OF CONTENTS\nItem 8.01 Other Events\nSignature"
+    signed = "SIGNATURES\nAcme, Inc.\nPursuant to the requirements of the Securities Exchange Act of 1934"
+    text = f"{contents}\nItem 8.01 Other Events.\nOn May 1, we met.\n{signed}"
+    assert clean_text(text) == "On May 1, we met.\nAcme, Inc."
+
+
+def test_no_double_spaces_where_words_were_removed() -> None:
+    text = (
+        "It could harm our business, results of operations and financial condition, as well as us."
+    )
+    assert clean_text(text) == "It could harm our business, as well as us."
+
+
+@pytest.mark.parametrize(
     "line",
     [
         "Merger Agreement",
+        "Other Indebtedness",
         "Equity Distribution Agreement",
         "Name Change",
         "Appointment of Chief Financial Officer",
@@ -328,6 +403,8 @@ CRAFTED = {
     "small words": ("item 1.01 x ", "of ", ""),
     "small phrases": ("item 1.01 x ", "pursuant to and in ", ""),
     "removed words in an open bracket": ("x (", "item 1.01 . ", ""),
+    "small words before a regulation": ("", "under the ", "Regulation FD"),
+    "a regulation many times": ("", "of the SEC’s Regulation FD (", ""),
     "dots before a title": ("." * 100_000, "other events ", ""),
 }
 

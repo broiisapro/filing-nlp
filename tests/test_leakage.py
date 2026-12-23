@@ -49,6 +49,10 @@ TRACES = {
     "with a letter": "Item 5.02(b)",
     "letter of a paragraph of an item": "(b) On May 1, Mr. Lee resigned.",
     "letters": "(d), (e)",
+    "number and letters without the word item": "5.02(b), (c) and (e)",
+    "regulation in a sentence": "This is given to comply with Regulation FD.",
+    "regulation in full": "We use our website under the SEC’s Regulation Fair Disclosure (Reg. FD).",
+    "regulation shortened": "We follow Reg FD.",
     "with number": "Item No. 5.02",
     "sentence": "This information is furnished under Item 2.02 of Form 8-K.",
     "title alone": "Regulation FD Disclosure",
@@ -146,6 +150,8 @@ def test_every_official_title_is_removed_in_every_style() -> None:
         "Acme, Inc., a Delaware corporation, and Citibank, N.A., as agent; see note (1).",
         "Restructuring charges .33 - .37 and a ratio of 3.01 to 1.00",
         "Votes 5.02 7.01 1,204",
+        "The loss came from these significant items: $(2.02) per share from the pension plan.",
+        "The plant met every regulation. FDA approval followed.",
     ],
 )
 def test_ordinary_sentences_are_neither_flagged_nor_changed(text: str) -> None:
