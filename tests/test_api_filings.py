@@ -12,7 +12,7 @@ import pytest
 from filing_nlp.sec.cache import RawCache, path_for
 from filing_nlp.sec.client import SUBMISSIONS, SecClient, document_url
 from filing_nlp.serve.errors import BadInput, NotFound, Unavailable
-from filing_nlp.serve.filings import FilingStore
+from filing_nlp.serve.filings import SEARCH_SECONDS, FilingStore
 
 FIXTURES = Path(__file__).parent / "fixtures" / "sec"
 
@@ -284,3 +284,87 @@ def test_closing_frees_the_folder(live: FilingStore, tmp_path: Path, sec: FakeSe
 
     with SecClient(tmp_path / "data", user_agent=AGENT, transport=httpx.MockTransport(sec)):
         pass
+
+
+UNLISTED = "0000000999-25-000001"
+NOBODY = list(range(1000, 1100))  # companies with no list at SEC
+
+
+class SlowSec(FakeSec):
+    """Each request takes a second of the store's time, and no real time."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.now = 0.0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.now += 1
+        return super().__call__(request)
+
+
+def slow_store(folder: Path, sec: SlowSec, companies: list[int]) -> FilingStore:
+    return FilingStore(
+        folder,
+        companies=companies,
+        user_agent=AGENT,
+        transport=httpx.MockTransport(sec),
+        clock=lambda: sec.now,
+    )
+
+
+def test_a_lookup_stops_after_a_stated_time(tmp_path: Path) -> None:
+    sec = SlowSec()
+    store = slow_store(tmp_path, sec, NOBODY)
+
+    with pytest.raises(Unavailable, match="ask again"):
+        store.documents([UNLISTED])
+
+    assert len(sec.urls) <= SEARCH_SECONDS + 1
+    store.close()
+
+
+def test_asking_again_carries_on_until_the_answer_is_known(tmp_path: Path) -> None:
+    sec = SlowSec()
+    store = slow_store(tmp_path, sec, NOBODY)
+
+    for _ in range(len(NOBODY)):
+        try:
+            store.documents([UNLISTED])
+        except Unavailable:
+            continue
+        except NotFound:
+            break
+
+    assert len(sec.urls) == len(NOBODY) + 1  # the sender too, and none of them twice
+    with pytest.raises(NotFound):
+        store.documents([UNLISTED])
+    store.close()
+
+
+def test_a_filing_far_down_the_list_is_found_on_a_later_try(tmp_path: Path) -> None:
+    sec = SlowSec()
+    store = slow_store(tmp_path, sec, [*NOBODY[:30], 8670])
+
+    with pytest.raises(Unavailable):
+        store.documents([BY_AGENT])
+    for _ in range(3):
+        try:
+            found = store.documents([BY_AGENT])
+            break
+        except Unavailable:
+            continue
+
+    assert found == [saved_document(BY_AGENT)]
+    store.close()
+
+
+def test_a_request_does_not_queue_behind_a_long_search_for_good(tmp_path: Path) -> None:
+    store = FilingStore(tmp_path, companies=[], search_seconds=0.05)
+    store._lock.acquire()  # someone else's search
+
+    started = time.monotonic()
+    with pytest.raises(Unavailable, match="busy"):
+        store.documents([UNLISTED])
+
+    assert time.monotonic() - started < 5
+    store._lock.release()

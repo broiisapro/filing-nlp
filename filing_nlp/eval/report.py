@@ -171,7 +171,7 @@ def differences(candidates: list[Candidate], seed: int) -> dict[str, list[dict[s
 
 def _evaluate(args: argparse.Namespace) -> int:
     corpus = schemas.read_corpus(args.corpus)
-    sample_from = getattr(args, "sample_from", None)
+    sample_from: str | None = args.sample_from
     loaded = load_all(args.models, corpus, args.preds, args.split, sample_from)
     whole = [candidate for candidate in loaded.values() if candidate is not None]
     if not whole:
@@ -236,12 +236,10 @@ def run(args: argparse.Namespace) -> int:
     if problem := names_problem(args.models):
         print(f"eval: {problem}", file=sys.stderr)
         return 2
-    # The command line always sets this. Other callers may leave it out.
-    sample_from = getattr(args, "sample_from", None)
-    if sample_from and sample_from not in args.models:
-        print(f"eval: --sample-from {sample_from} is not one of --models", file=sys.stderr)
+    if args.sample_from and args.sample_from not in args.models:
+        print(f"eval: --sample-from {args.sample_from} is not one of --models", file=sys.stderr)
         return 2
-    if sample_from and args.limit:
+    if args.sample_from and args.limit:
         print("eval: --sample-from and --limit can't be used together", file=sys.stderr)
         return 2
     try:

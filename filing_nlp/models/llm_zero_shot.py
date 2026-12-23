@@ -4,6 +4,9 @@ The default mode replays recorded answers and needs no key. `live` calls the mod
 each answer as it arrives and skips filings already answered, so a stopped run continues
 where it stopped. `mock` answers from a fixed reply, to try a command without paying.
 
+`--limit N` takes a sample of the split, not its first N filings: the same one each time for
+the same `--seed`, with unseen companies and each label in about the split's proportions.
+
 An answer that cannot be read is an abstention: the filing stays in the results with no
 labels. A filing with no answer at all is not an abstention, and no file is written.
 """
@@ -11,6 +14,7 @@ labels. A filing with no answer at all is not an abstention, and no file is writ
 import argparse
 import hashlib
 import json
+import random
 import re
 import sys
 from collections.abc import Callable
@@ -324,12 +328,53 @@ def _version(kind: str, *parts: str) -> str:
     return f"{kind}-{hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]}"
 
 
-def _read_filings(args: argparse.Namespace, prompt: Prompt) -> list[_Filing]:
+def spread_sample(filings: pl.DataFrame, size: int, seed: int) -> pl.DataFrame:
+    """`size` of the filings, evenly spaced through them once like is put beside like.
+
+    Sorted by company group, then labels, then date, every block of similar filings gets
+    its share of the places to within one. The result keeps the order it came in.
+    """
+    if size >= filings.height:
+        return filings
+    ordered = filings.with_row_index("_row").sort(
+        "heldout_company", pl.col("labels").list.join(" "), "acceptance_ts", "accession"
+    )
+    offset = random.Random(seed).random()
+    step = filings.height / size
+    chosen = ordered[[int((i + offset) * step) for i in range(size)]]
+    return filings[chosen["_row"].sort().to_list()]
+
+
+def _shares(filings: pl.DataFrame) -> dict[str, float]:
+    held_out = filings["heldout_company"].to_list()
+    labelled = filings["labels"].to_list()
+    counts = {"unseen_companies": sum(held_out)} | {
+        key: sum(key in labels for labels in labelled) for key in schemas.label_keys()
+    }
+    return {name: count / filings.height for name, count in counts.items()}
+
+
+def _compare(sample: pl.DataFrame, split: pl.DataFrame, name: str, seed: int) -> str:
+    lines = [
+        f"A sample of {sample.height} of {split.height} {name} filings (seed {seed}).",
+        f"{'share of filings':<18}{'sample':>8}{'split':>8}",
+    ]
+    whole = _shares(split)
+    lines += [f"{key:<18}{share:>8.1%}{whole[key]:>8.1%}" for key, share in _shares(sample).items()]
+    return "\n".join(lines)
+
+
+def _read_filings(
+    args: argparse.Namespace, prompt: Prompt, say: Callable[[str], None]
+) -> list[_Filing]:
     corpus = schemas.read_corpus(args.corpus).filter(pl.col("split") == args.split)
-    if args.limit is not None:
-        corpus = corpus.head(args.limit)
     if corpus.is_empty():
         raise Stop(f"no filings in split {args.split!r} of {args.corpus}")
+    if args.limit is not None and args.limit < corpus.height:
+        seed = args.seed or 0
+        sample = spread_sample(corpus, args.limit, seed)
+        say(_compare(sample, corpus, args.split, seed))
+        corpus = sample
     return [
         _Filing(row["accession"], row["split"], *prompt.messages(row["text"]))
         for row in corpus.iter_rows(named=True)
@@ -338,7 +383,7 @@ def _read_filings(args: argparse.Namespace, prompt: Prompt) -> list[_Filing]:
 
 def _run(args: argparse.Namespace, say: Callable[[str], None]) -> None:
     prompt = load_prompt()
-    filings = _read_filings(args, prompt)
+    filings = _read_filings(args, prompt, say)
     folder = Path(args.recordings or DEFAULT_FOLDER)
 
     if args.mode == "mock":

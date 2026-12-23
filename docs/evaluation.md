@@ -44,6 +44,12 @@ Everything is computed twice: for all companies, and for the held-out companies,
 
 Macro F1, micro F1 and all-labels-right get 95% intervals from 1,000 redraws of the filings (seed 13 unless `--seed` is given). To compare two models, both are scored on the same redraws. The later name in `--models` has the earlier one subtracted from it. The comparison page shows the differences in macro and micro F1. It names a winner only if the interval of the difference leaves out zero.
 
+### Scoring a sample
+
+Every answer of the LLM baseline costs money, so it can be scored on part of a split, with `--sample-from llm`. [Try it](#try-it) has the two commands.
+
+`predict-llm --limit N` does not take the first N filings. It takes a sample with unseen companies and each label in about the split's proportions, the same one for the same `--seed`. With `--sample-from llm`, every model is scored on those filings. The report files have `sample-<N>` in their names and say what they are. Without the option, a model with filings missing is refused. It cannot be used together with `--limit`, and `errors` does not take it. The intervals cover the chance in drawing a random sample, not a sample picked to favour some kinds of filing.
+
 ### TF-IDF inside `eval`
 
 A name such as `tfidf-first-200` is the same baseline reading only the first 200 characters of each text. If it does nearly as well as `tfidf`, something in the text is giving the labels away. Neither is read from disk. It is trained on the train filings, its thresholds are tuned on validation, and `preds/tfidf.parquet` and its thresholds file are overwritten. `errors` does the same. It uses words and word pairs, with one logistic regression per label. Its version is a hash of its settings, the scikit-learn version and the train and validation filings.
@@ -79,6 +85,9 @@ uv run filing-nlp build-corpus --offline --fixtures tests/fixtures/sec --out dat
 uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/llm/events --corpus data/fx/corpus.parquet --out preds/llm.parquet
 uv run filing-nlp eval --models tfidf,tfidf-first-200,llm,ft --corpus data/fx/corpus.parquet
 uv run filing-nlp errors --models tfidf,llm --corpus data/fx/corpus.parquet --limit 10
+# Score a sample: the LLM baseline answers 5 filings, and both models are scored on those
+uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/llm/events --corpus data/fx/corpus.parquet --limit 5 --out preds/sample/llm.parquet
+uv run filing-nlp eval --models tfidf,llm --corpus data/fx/corpus.parquet --preds preds/sample --sample-from llm
 ```
 
 No `ft` predictions exist at this point, so the comparison page shows that model as pending.
@@ -93,6 +102,7 @@ No `ft` predictions exist at this point, so the comparison page shows that model
 | `--preds` | `preds` | folder of predictions | same |
 | `--out` | `reports` | folder for reports | same |
 | `--limit` | none | score only the first N filings of the split | mistakes to list (50 if not given) |
+| `--sample-from` | none | a model in `--models`: score every model on only the filings it has answers for | not an option |
 | `--seed` | 13 | seed for the redraws | accepted, not used |
 | `--task` | `events` | `guidance` is not available yet | not an option |
 | `--gold`, `--mode`, `--max-calls` | | accepted, not used (`--mode live` still asks for `--max-calls`) | not options |

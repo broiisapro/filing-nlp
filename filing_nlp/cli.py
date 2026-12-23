@@ -95,6 +95,11 @@ def _eval(parser: argparse.ArgumentParser) -> None:
     _corpus(parser)
     _split(parser)
     parser.add_argument("--preds", default="preds", help="folder of predictions files")
+    parser.add_argument(
+        "--sample-from",
+        metavar="MODEL",
+        help="score every model on only the filings this one has answers for",
+    )
     _out(parser, "reports")
     _task(parser)
     parser.add_argument("--gold", help="hand-labelled answers, for the guidance task")
