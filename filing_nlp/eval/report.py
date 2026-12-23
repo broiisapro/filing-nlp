@@ -19,7 +19,7 @@ import polars as pl
 from numpy.typing import NDArray
 
 from filing_nlp import schemas
-from filing_nlp.eval import ledger, metrics
+from filing_nlp.eval import guidance, ledger, metrics
 from filing_nlp.eval.candidates import Candidate, load_candidate, predictions_path
 from filing_nlp.eval.comparison import NOT_APPLICABLE, render
 from filing_nlp.eval.files import write_json, write_text
@@ -230,9 +230,6 @@ def _evaluate(args: argparse.Namespace) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
-    if args.task != "events":
-        print(f"--task {args.task} is not available yet", file=sys.stderr)
-        return 2
     if problem := names_problem(args.models):
         print(f"eval: {problem}", file=sys.stderr)
         return 2
@@ -242,8 +239,16 @@ def run(args: argparse.Namespace) -> int:
     if args.sample_from and args.limit:
         print("eval: --sample-from and --limit can't be used together", file=sys.stderr)
         return 2
+    by_hand = args.task == "guidance"
+    if by_hand and (not args.gold or args.sample_from or args.split != "test"):
+        print(
+            "eval: --task guidance needs --gold and scores exactly those test releases, "
+            "so --split and --sample-from don't apply",
+            file=sys.stderr,
+        )
+        return 2
     try:
-        return _evaluate(args)
+        return guidance.run(args) if by_hand else _evaluate(args)
     except (OSError, ValueError, pl.exceptions.PolarsError) as error:
         print(f"eval failed: {error}", file=sys.stderr)
         return 1
