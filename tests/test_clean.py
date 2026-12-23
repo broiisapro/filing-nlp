@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from filing_nlp.corpus.clean import clean_html, clean_text, decode_html, html_to_text
+from filing_nlp.corpus.universe import load_universe
 from filing_nlp.sec.client import SecClient
 
 FOLDER = Path(__file__).parent / "fixtures" / "sec"
@@ -17,7 +18,13 @@ def raw(name: str) -> str:
     return decode_html(path.read_bytes())
 
 
-ALL = sorted(p.name for p in (FOLDER / "raw" / "www.sec.gov").rglob("*.htm"))
+def main_documents() -> list[str]:
+    with SecClient(FOLDER, offline=True) as sec:
+        companies = load_universe(FOLDER / "universe.csv")
+        return sorted(f.primary_document for c in companies for f in sec.filings(c.cik))
+
+
+ALL = main_documents()
 
 
 # --- real filings ---------------------------------------------------------------------------
@@ -265,9 +272,13 @@ def test_page_numbers_go_but_numbers_in_tables_stay() -> None:
 
 
 def test_offline_client_and_folder_agree() -> None:
-    with SecClient(FOLDER, offline=True) as sec:
-        assert sec.filings(320193)
-    assert len(ALL) == 50
+    assert len(ALL) == len(set(ALL)) == 50
+    pages = [path.name for path in (FOLDER / "raw" / "www.sec.gov").rglob("*.htm")]
+    others = set(pages) - set(ALL)
+    # Ten filings also have their index page and press release here.
+    assert len(pages) == 70
+    assert len([name for name in others if name.endswith("-index.htm")]) == 10
+    assert set(ALL) < set(pages)
 
 
 # --- found in the full corpus ---------------------------------------------------------------

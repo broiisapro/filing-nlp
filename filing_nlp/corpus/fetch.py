@@ -1,5 +1,7 @@
 """The `fetch` command: download the lists of filings and every document the corpus needs.
 
+For the guidance task that is each filing's index page and press release instead.
+
 This takes hours, so it can be stopped at any time. The same line continues where it stopped.
 """
 
@@ -7,18 +9,21 @@ import argparse
 import json
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from filing_nlp.corpus.filings import list_filings
+from filing_nlp.corpus.guidance import NoRelease, release, reports_results
 from filing_nlp.corpus.splits import SplitRules, load_split_rules
 from filing_nlp.corpus.universe import Company, load_universe, write_universe
 from filing_nlp.schemas import SchemaError
 from filing_nlp.sec.cache import CacheError
-from filing_nlp.sec.client import SecClient, SecError, SecForbidden, SecNotFound
+from filing_nlp.sec.client import Filing, SecClient, SecError, SecForbidden, SecNotFound
 
 # Written beside the raw files, for `build-corpus`.
 UNIVERSE_NAME = "universe.csv"
 UNAVAILABLE_NAME = "unavailable.json"
+UNAVAILABLE_RELEASES_NAME = "unavailable-releases.json"
 
 # One bad document is skipped. Several in a row mean that SEC or the network is down.
 MAX_FAILURES_IN_A_ROW = 3
@@ -35,10 +40,15 @@ def _universe_to_keep(out: Path, companies: list[Company], limited: bool) -> lis
     return companies
 
 
-def read_unavailable(folder: Path) -> set[str]:
-    """Filings whose document SEC doesn't have."""
-    path = folder / UNAVAILABLE_NAME
+def read_unavailable(folder: Path, *, releases: bool = False) -> set[str]:
+    """Filings whose document, or press release, SEC doesn't have."""
+    path = folder / (UNAVAILABLE_RELEASES_NAME if releases else UNAVAILABLE_NAME)
     return set(json.loads(path.read_text())) if path.is_file() else set()
+
+
+def _get_release(sec: SecClient, filing: Filing) -> None:
+    with suppress(NoRelease):  # The build reads the same page and counts the reason.
+        release(sec, filing)
 
 
 def fetch(
@@ -49,6 +59,7 @@ def fetch(
     *,
     keep_notes: bool = True,
     limited: bool = False,
+    releases: bool = False,
 ) -> int:
     """Download what is missing. Returns 0 only if everything the corpus needs is there."""
     unavailable: list[str] = []
@@ -60,17 +71,24 @@ def fetch(
         write_universe(_universe_to_keep(out, companies, limited), out / UNIVERSE_NAME)
     try:
         print(f"reading the lists of {len(companies)} companies", flush=True)
-        wanted = [f for f, reason in list_filings(sec, companies, rules) if reason is None]
+        wanted = [
+            filing
+            for filing, reason in list_filings(sec, companies, rules)
+            if reason is None and (not releases or reports_results(filing))
+        ]
         print(f"{len(wanted)} documents needed", flush=True)
         for done, filing in enumerate(wanted, start=1):
             try:
-                sec.document(filing)
+                if releases:
+                    _get_release(sec, filing)
+                else:
+                    sec.document(filing)
                 in_a_row = 0
             except SecNotFound:
                 unavailable.append(filing.accession)
             except SecForbidden:
                 raise
-            except SecError as error:
+            except (SecError, SchemaError) as error:
                 print(error, file=sys.stderr)
                 failed.append(filing.accession)
                 in_a_row += 1
@@ -87,9 +105,10 @@ def fetch(
         print("some documents failed; run the same line again to get the rest", file=sys.stderr)
         return 1
     if keep_notes:
-        others = read_unavailable(out) - {filing.accession for filing in wanted}
+        others = read_unavailable(out, releases=releases) - {filing.accession for filing in wanted}
         notes = json.dumps(sorted(others.union(unavailable)), indent=1)
-        (out / UNAVAILABLE_NAME).write_text(notes + "\n")
+        name = UNAVAILABLE_RELEASES_NAME if releases else UNAVAILABLE_NAME
+        (out / name).write_text(notes + "\n")
     present = len(wanted) - len(unavailable)
     print(f"{present} documents are here, {len(unavailable)} not available at SEC")
     return 0
@@ -108,6 +127,7 @@ def run(args: argparse.Namespace) -> int:
                 load_split_rules(),
                 keep_notes=not args.offline,
                 limited=args.limit is not None,
+                releases=getattr(args, "task", "events") == "guidance",
             )
     except (OSError, SchemaError, SecError, CacheError) as error:
         print(error, file=sys.stderr)
