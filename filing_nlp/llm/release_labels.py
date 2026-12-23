@@ -96,10 +96,10 @@ def _order(seed: str, accession: str) -> str:
 def chosen_releases(path: Path, trial: int | None) -> pl.DataFrame:
     """The listed releases, or `trial` others of the test split. Never any of the training split."""
     releases = read_releases(path)
-    listed = silver.gold_releases(releases, silver.GOLD_PATH)
+    listed = silver.listed_releases(releases, silver.LIST_PATH)
     if set(listed["split"]) != {"test"}:
-        raise Stop(f"{silver.GOLD_PATH} must list only releases of the test split")
-    wanted = _List.model_validate_json(silver.GOLD_PATH.read_bytes()).releases
+        raise Stop(f"{silver.LIST_PATH} must list only releases of the test split")
+    wanted = _List.model_validate_json(silver.LIST_PATH.read_bytes()).releases
     changed = sum(
         hashlib.sha256(text.encode()).hexdigest() != release.text_sha256
         for release, text in zip(wanted, listed["text"], strict=True)
