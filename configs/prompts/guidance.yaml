@@ -32,6 +32,9 @@ system: |
   initiated: the company gives a forecast for a period for the first time.
   none: the release gives no forecast, or only withdraws one.
   A range that is narrowed or widened counts by its midpoint.
+  Judge by the release alone: a forecast with no sign of an earlier one for that period is
+  initiated. If the release changes or confirms one forecast and starts another, the change or
+  confirmation counts, not initiated.
 
   Only the company's own figures or ranges for a period not yet ended count. Results already
   achieved, general optimism and the legal notice about forward-looking statements do not.

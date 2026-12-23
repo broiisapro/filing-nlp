@@ -82,6 +82,7 @@ def label(tmp_path: Path, source: Path, mode: str, *extra: str) -> int:
             str(tmp_path / "recordings"),
             "--mode",
             mode,
+            *([] if "--split" in extra else ["--split", "train"]),
             *extra,
         ]
     )
@@ -223,3 +224,92 @@ def test_live_needs_a_limit_and_recorded_needs_answers(
         label(tmp_path, source, "live")
     assert label(tmp_path, source, "recorded", "--limit", "3") == 1
     assert "3 of 3" in capsys.readouterr().err
+
+
+def gold_list(
+    path: Path, source: Path, rows: list[int], monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    """A list of hand-labelled releases, as `label-tool` writes it."""
+    accessions = [guidance.read_releases(source)["accession"][row] for row in rows]
+    listed = [{"accession": accession, "text_sha256": "0" * 64} for accession in accessions]
+    path.write_text(json.dumps({"task": "guidance", "seed": 13, "releases": listed}))
+    monkeypatch.setattr(silver, "GOLD_PATH", path)
+    return accessions
+
+
+def test_the_test_split_is_the_hand_labelled_releases(
+    tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = gold_list(tmp_path / "gold.sample.json", source, [20, 16, 23], monkeypatch)
+
+    assert label(tmp_path, source, "mock", "--split", "test") == 0
+
+    out = written(tmp_path)
+    assert out["accession"].to_list() == listed
+    assert set(out["split"]) == {"test"}
+
+
+def test_their_answers_are_kept_apart_from_the_training_labels(
+    tmp_path: Path, source: Path, server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gold_list(tmp_path / "gold.sample.json", source, [20, 16], monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    server.replies = [says("raised"), says("none"), says("lowered")]
+    command = ["predict-llm", "--task", "guidance", "--corpus", str(source), "--mode", "live"]
+
+    assert cli.main([*command, "--out", "gold.parquet", "--max-calls", "2"]) == 0
+    assert (
+        cli.main(
+            [
+                *command,
+                "--out",
+                "train.parquet",
+                "--max-calls",
+                "1",
+                "--split",
+                "train",
+                "--limit",
+                "1",
+            ]
+        )
+        == 0
+    )
+
+    assert len(read_folder(tmp_path / "recordings" / "guidance-gold")[0]) == 2
+    assert len(read_folder(tmp_path / "recordings" / "guidance")[0]) == 1
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        (["--split", "test"], "label-tool"),
+        (["--split", "validation"], "--split train"),
+        (["--split", "test", "--limit", "2"], "--limit"),
+    ],
+)
+def test_what_cannot_be_labelled(
+    tmp_path: Path,
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
+    expected: str,
+) -> None:
+    monkeypatch.setattr(silver, "GOLD_PATH", tmp_path / "not-there.json")
+
+    assert label(tmp_path, source, "mock", *extra) == 1
+    assert expected in capsys.readouterr().err
+
+
+def test_a_listed_release_that_is_not_in_the_file_is_an_error(
+    tmp_path: Path,
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "gold.sample.json"
+    path.write_text('{"releases": [{"accession": "0000000000-24-000000"}]}')
+    monkeypatch.setattr(silver, "GOLD_PATH", path)
+
+    assert label(tmp_path, source, "mock", "--split", "test") == 1
+    assert "1 of the 1" in capsys.readouterr().err
