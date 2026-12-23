@@ -478,3 +478,78 @@ def test_a_refusal_at_the_very_end_is_checked_and_saved(
 
     assert len(server.seen) == 4
     assert predictions(tmp_path)["abstained"].to_list() == [False, False, True]
+
+
+def mixed_corpus(path: Path) -> pl.DataFrame:
+    """200 test filings: a quarter from unseen companies, the label mix changing over time."""
+    rows = []
+    for n in range(200):
+        unseen = n % 4 == 0
+        labels = ["item_2_02"] if n < 100 else ["item_5_02"] if n < 160 else ["item_8_01", "other"]
+        rows.append(
+            {
+                "accession": f"{2001 if unseen else 1001:010d}-24-{n:06d}",
+                "cik": 2001 if unseen else 1001,
+                "company": "Example Company",
+                "acceptance_ts": datetime(2024, 1 + n // 20, 1 + n % 20, tzinfo=UTC),
+                "text": f"Filing {n}.",
+                "labels": labels,
+                "split": "test",
+                "heldout_company": unseen,
+            }
+        )
+    df = pl.DataFrame(rows)
+    schemas.write_corpus(df, path)
+    return df
+
+
+def sampled(tmp_path: Path, corpus: Path, *extra: str) -> list[str]:
+    assert predict(tmp_path, corpus, "mock", "--limit", "40", *extra) == 0
+    return predictions(tmp_path)["accession"].to_list()
+
+
+def test_a_limit_takes_a_sample_spread_like_the_split(tmp_path: Path) -> None:
+    df = mixed_corpus(tmp_path / "mixed.parquet")
+
+    chosen = df.filter(pl.col("accession").is_in(sampled(tmp_path, tmp_path / "mixed.parquet")))
+
+    assert chosen.height == 40
+    assert chosen["heldout_company"].sum() == 10
+    counts = dict(chosen["labels"].explode().value_counts().iter_rows())
+    assert counts == {"item_2_02": 20, "item_5_02": 12, "item_8_01": 8, "other": 8}
+    assert chosen["acceptance_ts"].dt.month().max() == 10
+
+
+def test_the_sample_is_the_same_every_time_and_follows_the_seed(tmp_path: Path) -> None:
+    mixed_corpus(tmp_path / "mixed.parquet")
+    corpus = tmp_path / "mixed.parquet"
+
+    first = sampled(tmp_path, corpus)
+
+    assert sampled(tmp_path, corpus) == first
+    assert sampled(tmp_path, corpus, "--seed", "7") != first
+    assert first == sorted(first, key=lambda accession: int(accession[-6:]))  # corpus order
+
+
+def test_the_shares_of_the_sample_are_printed_beside_the_splits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mixed_corpus(tmp_path / "mixed.parquet")
+
+    sampled(tmp_path, tmp_path / "mixed.parquet")
+
+    printed = capsys.readouterr().out
+    assert "40 of 200 test filings" in printed
+    rows = {line.split()[0]: line.split()[1:] for line in printed.splitlines() if "%" in line}
+    assert rows["unseen_companies"] == ["25.0%", "25.0%"]
+    assert rows["item_2_02"] == ["50.0%", "50.0%"]
+    assert rows["item_1_01"] == ["0.0%", "0.0%"]
+
+
+def test_a_limit_the_split_does_not_reach_takes_everything_and_says_nothing(
+    tmp_path: Path, corpus: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert predict(tmp_path, corpus, "mock", "--limit", "99") == 0
+
+    assert predictions(tmp_path).height == 3
+    assert "sample" not in capsys.readouterr().out
