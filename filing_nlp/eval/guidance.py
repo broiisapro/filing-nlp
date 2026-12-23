@@ -21,7 +21,7 @@ from filing_nlp.eval.agreement import NO_ANSWER, agreement
 from filing_nlp.eval.candidates import CandidateError, predictions_path
 from filing_nlp.eval.comparison import table, with_interval
 from filing_nlp.eval.files import write_json, write_text
-from filing_nlp.labeling import gold
+from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS
 
 COLUMNS = ("accession", "model", "model_version", "split", "label")
@@ -56,12 +56,12 @@ class GoldSet:
 
 def read_gold(path: Path, limit: int | None) -> GoldSet:
     """The answers given by hand, in the order of the sample. At most the first `limit`."""
-    sample, answers = gold.load(path)
+    sample, answers = release_list.load(path)
     done = [accession for accession in sample.accessions if accession in answers][:limit]
     if not done:
-        raise gold.GoldError(f"{path} has no answers yet")
+        raise release_list.SampleError(f"{path} has no answers yet")
     if done != sample.accessions[: len(done)]:
-        raise gold.GoldError(f"{path} has a gap: go through the releases in order")
+        raise release_list.SampleError(f"{path} has a gap: go through the releases in order")
     return GoldSet(
         accessions=done,
         labels=[answers[accession].label for accession in done],

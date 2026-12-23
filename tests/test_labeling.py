@@ -10,7 +10,7 @@ import pytest
 
 from filing_nlp.cli import main
 from filing_nlp.corpus import guidance
-from filing_nlp.labeling import gold, tool
+from filing_nlp.labeling import release_list, tool
 
 Typed = Callable[..., None]
 
@@ -42,7 +42,7 @@ def data(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def out(tmp_path: Path) -> Path:
-    return tmp_path / "labels" / "gold.jsonl"
+    return tmp_path / "labels" / "labels.jsonl"
 
 
 @pytest.fixture
@@ -77,33 +77,57 @@ def given(out: Path) -> list[str]:
 
 def test_only_test_releases_of_2024_and_2025_are_drawn() -> None:
     releases = press_releases()
-    drawn = gold.draw(releases, 10, seed=1).accessions
+    drawn = release_list.draw(releases, 10, seed=1).accessions
     allowed = releases.filter(pl.col("split") == "test")["accession"]
     assert sorted(drawn) == sorted(allowed)
     # Neither the split nor the year is enough alone.
     wrong_split = releases.with_columns(split=pl.lit("train"))
-    with pytest.raises(gold.GoldError, match="only 0"):
-        gold.draw(wrong_split, 1, seed=1)
-    with pytest.raises(gold.GoldError, match="only 10"):
-        gold.draw(releases.with_columns(split=pl.lit("test")), 11, seed=1)
+    with pytest.raises(release_list.SampleError, match="only 0"):
+        release_list.draw(wrong_split, 1, seed=1)
+    with pytest.raises(release_list.SampleError, match="only 10"):
+        release_list.draw(releases.with_columns(split=pl.lit("test")), 11, seed=1)
 
 
 def test_the_year_is_the_one_in_new_york() -> None:
     late = datetime(2026, 1, 1, 2, tzinfo=UTC)  # still the evening of 31 December 2025
     early = datetime(2024, 1, 1, 2, tzinfo=UTC)
     row = press_releases().tail(1)
-    assert gold.draw(row.with_columns(acceptance_ts=pl.lit(late, pl.Datetime("us", "UTC"))), 1, 1)
-    with pytest.raises(gold.GoldError):
-        gold.draw(row.with_columns(acceptance_ts=pl.lit(early, pl.Datetime("us", "UTC"))), 1, 1)
+    assert release_list.draw(
+        row.with_columns(acceptance_ts=pl.lit(late, pl.Datetime("us", "UTC"))), 1, 1
+    )
+    with pytest.raises(release_list.SampleError):
+        release_list.draw(
+            row.with_columns(acceptance_ts=pl.lit(early, pl.Datetime("us", "UTC"))), 1, 1
+        )
 
 
 def test_the_draw_depends_on_the_seed_and_not_on_the_order_of_rows() -> None:
     releases = press_releases()
-    drawn = gold.draw(releases, 4, seed=1)
-    assert gold.draw(releases.reverse(), 4, seed=1) == drawn
-    assert gold.draw(releases, 4, seed=2).accessions != drawn.accessions
+    drawn = release_list.draw(releases, 4, seed=1)
+    assert release_list.draw(releases.reverse(), 4, seed=1) == drawn
+    assert release_list.draw(releases, 4, seed=2).accessions != drawn.accessions
     # The first releases are a sample of their own.
-    assert gold.draw(releases, 2, seed=1).accessions == drawn.accessions[:2]
+    assert release_list.draw(releases, 2, seed=1).accessions == drawn.accessions[:2]
+
+
+def test_the_committed_list_is_the_one_first_drawn() -> None:
+    """It has a second name for code that has not changed over to the new one."""
+    folder = Path(__file__).resolve().parents[1] / "data" / "labels"
+    listed = folder / release_list.LIST_NAME
+    assert listed.read_bytes() == (folder / "guidance_gold.sample.json").read_bytes()
+    drawn = release_list.read_sample(listed)
+    assert (len(drawn.releases), drawn.seed) == (release_list.SIZE, release_list.SEED)
+    assert drawn.fingerprint == "92e2dcd093fd"
+
+
+def test_every_answer_says_that_a_person_gave_it(data: Path, out: Path, typed: Typed) -> None:
+    typed("r", "q")
+    assert label(data, out) == 0
+    (answer,) = [json.loads(line) for line in out.read_text().splitlines()]
+    assert answer["labelled_by"] == "person"
+    out.write_text(json.dumps({**answer, "labelled_by": "language model"}) + "\n")
+    with pytest.raises(release_list.SampleError, match="given by a person"):
+        release_list.load(out)
 
 
 def test_the_sample_is_fixed_once_drawn(
@@ -111,7 +135,7 @@ def test_the_sample_is_fixed_once_drawn(
 ) -> None:
     typed("q")
     assert label(data, out) == 0
-    before = gold.sample_path(out).read_bytes()
+    before = release_list.sample_path(out).read_bytes()
     for change in ({"sample": 5}, {"seed": 99}):
         more = ["--seed", "99"] if "seed" in change else []
         assert label(data, out, *more, sample=change.get("sample", 4)) == 1
@@ -122,7 +146,7 @@ def test_the_sample_is_fixed_once_drawn(
     guidance.write_releases(pl.concat([more_releases, extra]), data / guidance.GUIDANCE_NAME)
     typed("q")
     assert label(data, out) == 0
-    assert gold.sample_path(out).read_bytes() == before
+    assert release_list.sample_path(out).read_bytes() == before
 
 
 def test_a_sample_changed_by_hand_is_refused_once_there_are_answers(
@@ -130,7 +154,7 @@ def test_a_sample_changed_by_hand_is_refused_once_there_are_answers(
 ) -> None:
     typed("r", "q")
     assert label(data, out) == 0
-    path = gold.sample_path(out)
+    path = release_list.sample_path(out)
     drawn = json.loads(path.read_text())
     drawn["releases"].reverse()
     path.write_text(json.dumps(drawn))
@@ -166,7 +190,7 @@ def test_closing_it_halfway_loses_nothing(
     typed("m", "none", "q")  # goes on with the third
     assert label(data, out) == 0
     assert given(out) == ["raised", "lowered", "maintained", "none"]
-    sample, answers = gold.load(out)
+    sample, answers = release_list.load(out)
     assert list(answers) == sample.accessions
 
 
@@ -257,7 +281,7 @@ def test_answers_that_cannot_be_read_are_never_overwritten(
 
 def test_other_uses_are_refused(data: Path, out: Path, tmp_path: Path) -> None:
     assert label(data, out, "--task", "events") == 2
-    assert label(data, tmp_path / "gold.csv") == 1
+    assert label(data, tmp_path / "labels.csv") == 1
     assert label(tmp_path / "nowhere", out) == 1
     assert label(data, out, sample=11) == 1
     assert not out.parent.exists()

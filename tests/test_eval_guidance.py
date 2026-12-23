@@ -13,7 +13,7 @@ from test_labeling import press_releases
 from filing_nlp.cli import main
 from filing_nlp.eval import ledger
 from filing_nlp.eval.agreement import NO_ANSWER, agreement
-from filing_nlp.labeling import gold
+from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS
 
 KEYS = tuple(LABELS)
@@ -83,15 +83,15 @@ def ledger_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-def answered(folder: Path, labels: list[str], drawn: int = 6) -> tuple[Path, gold.Sample]:
-    path = folder / "gold.jsonl"
-    sample = gold.draw(press_releases(), drawn, seed=1)
-    gold.write_sample(sample, gold.sample_path(path))
+def answered(folder: Path, labels: list[str], drawn: int = 6) -> tuple[Path, release_list.Sample]:
+    path = folder / "labels.jsonl"
+    sample = release_list.draw(press_releases(), drawn, seed=1)
+    release_list.write_sample(sample, release_list.sample_path(path))
     answers = {
-        accession: gold.Answer(accession, label, "2026-01-01T00:00:00+00:00")
+        accession: release_list.Answer(accession, label, "2026-01-01T00:00:00+00:00")
         for accession, label in zip(sample.accessions, labels, strict=False)
     }
-    gold.write_answers(answers, sample, path)
+    release_list.write_answers(answers, sample, path)
     return path, sample
 
 
@@ -115,7 +115,7 @@ def predictions(
 
 
 def evaluate(tmp_path: Path, models: str = "ft-guidance", *more: str) -> int:
-    paths = ["--gold", str(tmp_path / "gold.jsonl"), "--preds", str(tmp_path / "preds")]
+    paths = ["--gold", str(tmp_path / "labels.jsonl"), "--preds", str(tmp_path / "preds")]
     paths += ["--out", str(tmp_path / "out")]
     return main(["eval", "--task", "guidance", "--models", models, *paths, *more])
 
