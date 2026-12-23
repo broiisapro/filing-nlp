@@ -7,6 +7,7 @@ This part downloads 8-K filings from SEC EDGAR and turns them into one table, `c
 - `fetch` downloads each company's list of filings and the main document of every filing the corpus needs.
 - `build-corpus` cleans the text, sets labels, assigns splits and writes the table. It does not use the network.
 - A scan of the cleaned text stops the build if it finds an item number or title that it knows.
+- With `--task guidance`, both commands work on press releases instead: see [guidance](guidance.md).
 
 ## How it works
 
@@ -30,13 +31,13 @@ Labels are the item codes EDGAR lists. [`configs/labels.yaml`](../configs/labels
 2. Headings broken across lines are joined again.
 3. The cover page, signature block and exhibit lists are cut, where the code recognises them.
 4. Item headings and known item titles are removed. A few titles that are also ordinary phrases, such as "other events", go only when written as a title or alone on a line.
-5. Item numbers mentioned in sentences are removed, along with stock sentences about them.
+5. Item numbers mentioned in sentences are removed, along with stock sentences about them. So is every mention of Regulation FD, which item 7.01 is named after.
 
 Nothing marks where text was removed.
 
 **Leakage scan** (`corpus/leakage.py`)
 
-The scan checks the cleaner's work and shares no patterns with it. It looks for item numbers, left-over parts of headings, paragraph letters such as `(b)` at the start of a line, item titles, section headings and "exhibit index". It runs on every non-empty cleaned text, including ones the splits later drop. On any hit, `build-corpus` exits with status 1 and does not write `corpus.parquet`.
+The scan checks the cleaner's work and shares no patterns with it. It looks for item numbers, left-over parts of headings, paragraph letters such as `(b)` at the start of a line, item titles, section headings, Regulation FD and "exhibit index". It runs on every non-empty cleaned text, including ones the splits later drop. On any hit, `build-corpus` exits with status 1 and does not write `corpus.parquet`.
 
 **Splits** (`corpus/splits.py`, [`configs/splits.yaml`](../configs/splits.yaml))
 
@@ -47,6 +48,17 @@ The scan checks the cleaner's work and shares no patterns with it. It looks for 
 | test | 2024 to 2025 | all |
 
 A company is held out if a hash of the seed and its SEC number (CIK) falls in the lowest 20%. A text repeated from an earlier split is removed from the later one. Texts that differ only in numbers, capitals, spacing or punctuation count as repeats. Before writing, `check_splits` tests dates, held-out companies and repeats again.
+
+## The real corpus
+
+Built from the 300 companies in `configs/universe.csv`, with no hits in the leakage scan. It is not committed.
+
+| Split | Filings | From held-out companies |
+|---|---|---|
+| train | 12,123 | 0 |
+| validation | 2,922 | 741 |
+| test | 5,782 | 1,226 |
+| all | 20,827 | 1,967 |
 
 ## Why
 
@@ -70,7 +82,7 @@ uv run python scripts/check_cleaned_text.py data/offline/corpus.parquet
 uv run pytest -q tests/test_clean.py tests/test_leakage.py tests/test_splits.py
 ```
 
-The build keeps 46 of the 50: it drops one amendment, one exhibits-only filing, one early filing by a held-out company and one repeated text. These counts describe the test files, not the real corpus.
+The build keeps 46 of the 50: it drops one amendment, one exhibits-only filing, one early filing by a held-out company and one repeated text. These counts describe the test files, not the [real corpus](#the-real-corpus).
 
 ### Download from SEC
 
@@ -86,6 +98,7 @@ The build keeps 46 of the 50: it drops one amendment, one exhibits-only filing, 
 | `--offline` | read the fixtures and write nothing | read the fixtures |
 | `--fixtures` | default `tests/fixtures/sec` | same |
 | `--limit N` | first N companies | first N companies |
+| `--task` | `events` (default) or `guidance` | same |
 
 With `--offline`, `fetch` ignores `--universe` and `--out`. Both commands also accept `--device` and `--seed`, which have no effect here.
 
@@ -96,7 +109,9 @@ With `--offline`, `fetch` ignores `--universe` and `--out`. Both commands also a
 | `data/raw/`, `data/manifest.jsonl` | `fetch` | files as SEC sent them, and their hashes |
 | `data/universe.csv` | `fetch` | the companies fetched |
 | `data/unavailable.json` | `fetch` | accession numbers with no document to download |
+| `data/unavailable-releases.json` | `fetch --task guidance` | the same for press releases |
 | `data/corpus.parquet` | `build-corpus` | `accession`, `cik`, `company`, `acceptance_ts`, `text`, `labels`, `split`, `heldout_company` |
+| `data/guidance.parquet` | `build-corpus --task guidance` | press releases: the same columns with `url` in place of `labels` |
 
 `configs/universe.csv` lists 300 companies with `cik`, `ticker`, `company` and `as_of`.
 
@@ -111,15 +126,15 @@ With `--offline`, `fetch` ignores `--universe` and `--out`. Both commands also a
 
 ## Known limits
 
-- **The scan only finds what it has patterns for.** It can pass while clues remain. A reworded heading can survive: `Item 5.02 CHANGES IN MANAGEMENT.` cleans to `CHANGES IN MANAGEMENT.`, and the scan accepts it.
-- **Body text still hints at labels.** Phrases such as "furnished", "Regulation FD" or "financial condition and results of operations" are not all removed.
+- **The scan only finds what it has patterns for.** It can pass while clues remain. A reworded or shortened heading can survive. "Election of Directors", part of the title of item 5.02, still stands alone on 96 lines of the real corpus, mostly in filings that report a shareholder vote.
+- **Body text still hints at labels.** Phrases such as "furnished" or "financial condition and results of operations" are not all removed.
 - **The build runs one leakage check, the scan.** A second one, the baseline on the first 200 characters (`eval --models tfidf,tfidf-first-200`, see [evaluation](evaluation.md)), is run by hand.
-- **Labels are what the company chose.** They are not reviewed by hand.
+- **Labels are what the company chose.** They are not corrected. For 23 of the 5,782 test filings, the headings in the document give other labels than EDGAR's list: see [what the models get wrong](../reports/errors.md).
 - **Held-out companies are not fully unseen.** They are absent from train but present in validation, where decision thresholds are chosen.
-- **Only the main document is read.** Exhibits, such as attached press releases, are not downloaded.
+- **Only the main document is read.** Exhibits are not part of `corpus.parquet`. Only the guidance task downloads press releases.
 - **Survivor bias.** The list was made on 2026-12-22 from large companies of that day. Many that shrank, merged or closed since 2019 are missing.
 - **Repeats are matched exactly on letters.** A changed word makes a new text. Repeats within one split stay.
 - **Saved lists are not refreshed.** To see newer filings, use a new folder. Filings after 2025 are outside the splits anyway.
-- **`--limit` is for trials.** A `fetch --limit` trial keeps the longer company list of a folder that already has one. In a new folder, a later build covers only the trial's companies. `build-corpus --limit N` exits 2 when `--out` already holds a `corpus.parquet`.
-- **Watch `--out`.** `build-corpus --offline` exits 2 when `--out` holds fetched filings. In any other folder, the default `data` included, it writes the test corpus over `corpus.parquet`. A failed build leaves any older file there.
+- **`--limit` is for trials.** A `fetch --limit` trial keeps the longer company list of a folder that already has one. In a new folder, a later build covers only the trial's companies. `build-corpus --limit N` exits 2 when `--out` already holds the file it would write.
+- **Watch `--out`.** `build-corpus --offline` exits 2 when `--out` holds fetched filings. In any other folder, the default `data` included, it writes the test corpus over `corpus.parquet`, or the test releases over `guidance.parquet`. A failed build leaves any older file there.
 - **Unix-like systems only.** The download cache uses `fcntl`.
