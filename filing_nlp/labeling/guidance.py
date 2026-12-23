@@ -13,6 +13,7 @@ RULES = (
     "period is `initiated`.",
     "Only the company's own figures or ranges for a period not yet ended count. Results already "
     "achieved, general optimism and the legal notice about forward-looking statements do not.",
+    "A range that is narrowed or widened goes by its midpoint.",
     "If some figures are raised and others lowered, go by earnings per share, or by revenue when "
     "no earnings forecast is given.",
     "If one forecast is raised, lowered or confirmed and another is new, the new one doesn't "
