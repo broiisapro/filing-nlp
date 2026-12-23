@@ -48,7 +48,7 @@ Here the encoder is still ahead of TF-IDF, by 0.062 (0.016 to 0.108) on macro F1
 
 ### Speed, memory and cost
 
-<!-- from-reports:speed d47391d3721b -->
+<!-- from-reports:speed cfc0dcae00f4 -->
 | Model | Median time for one filing | Filings a second, batches of 32 | API cost per 1,000 |
 | --- | --- | --- | --- |
 | TF-IDF baseline, CPU | 0.6 ms | 5,172 | no API fee |

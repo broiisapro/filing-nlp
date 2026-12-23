@@ -169,11 +169,16 @@ def unseen() -> str:
     )
 
 
+def benchmark_files(scores: str) -> list[Path]:
+    """Benchmark reports of the model scored in `scores`."""
+    version = json.loads(read(scores))["model_version"]
+    return sorted((ROOT / "reports").glob(f"bench-{version}-*.json"))
+
+
 def quiet_runs(scores: str) -> list[dict[str, Any]]:
     """Benchmarks of the model scored in `scores`, leaving out those run on a busy machine."""
-    version = json.loads(read(scores))["model_version"]
     runs = []
-    for path in sorted((ROOT / "reports").glob(f"bench-{version}-*.json")):
+    for path in benchmark_files(scores):
         run = json.loads(path.read_text(encoding="utf-8"))
         if not run["busy"] and run.get("load_average"):
             runs.append(run)
@@ -404,7 +409,6 @@ SOURCES = {
         ABOUT_LLM,
         "reports/eval-ft.json",
         "reports/eval-tfidf.json",
-        "reports/bench-*.json",
         "benchmarks/onnx.md",
         "configs/train.yaml",
     ],
@@ -424,9 +428,14 @@ SOURCES = {
 
 def fingerprint(name: str) -> str:
     digest = hashlib.sha256()
-    for pattern in SOURCES[name]:
-        for path in sorted(ROOT.glob(pattern)):
-            digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0" + path.read_bytes())
+    paths = [path for pattern in SOURCES[name] for path in sorted(ROOT.glob(pattern))]
+    if name == "speed":
+        # Only the benchmarks the block reads: another model's must not put it out of date.
+        paths += benchmark_files("reports/eval-tfidf.json") + benchmark_files(
+            "reports/eval-ft.json"
+        )
+    for path in paths:
+        digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()[:12]
 
 
