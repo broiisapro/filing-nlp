@@ -20,7 +20,7 @@ import polars as pl
 
 from filing_nlp.cli import CORPUS
 from filing_nlp.corpus.guidance import GUIDANCE_NAME, read_releases
-from filing_nlp.labeling import gold
+from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS, RULES
 
 LETTERS = {label[0]: label for label in LABELS}
@@ -106,7 +106,7 @@ def _now() -> str:
 
 def label_all(
     releases: list[dict[str, Any]],
-    answers: dict[str, gold.Answer],
+    answers: dict[str, release_list.Answer],
     save: Callable[[], None],
     most: int | None = None,
 ) -> None:
@@ -149,7 +149,7 @@ def label_all(
         elif reply == "?":
             print(meanings())
         elif label := LETTERS.get(reply) or (reply if reply in LABELS else None):
-            answers[release["accession"]] = gold.Answer(release["accession"], label, _now())
+            answers[release["accession"]] = release_list.Answer(release["accession"], label, _now())
             save()
             print(f"Saved: {label}")
             at, show, given = first_open(), True, given + 1
@@ -159,23 +159,31 @@ def label_all(
             print(f"Not one of the choices: {reply!r}")
 
 
-def _open_sample(args: argparse.Namespace, releases: pl.DataFrame, out: Path) -> gold.Sample:
-    path = gold.sample_path(out)
+def _open_sample(
+    args: argparse.Namespace, releases: pl.DataFrame, out: Path
+) -> release_list.Sample:
+    path = release_list.sample_path(out)
     if not path.is_file():
         if out.exists():
-            raise gold.GoldError(f"{out} has answers but {path}, the list of releases, is missing")
-        sample = gold.draw(releases, args.sample, gold.SEED if args.seed is None else args.seed)
-        gold.write_sample(sample, path)
+            raise release_list.SampleError(
+                f"{out} has answers but {path}, the list of releases, is missing"
+            )
+        sample = release_list.draw(
+            releases, args.sample, release_list.SEED if args.seed is None else args.seed
+        )
+        release_list.write_sample(sample, path)
         print(f"{len(sample.releases)} releases drawn: {path}")
         return sample
-    sample = gold.read_sample(path)
+    sample = release_list.read_sample(path)
     if len(sample.releases) != args.sample:
-        raise gold.GoldError(
+        raise release_list.SampleError(
             f"{path} was drawn with {len(sample.releases)} releases and stays that way, "
             f"so use --sample {len(sample.releases)}"
         )
     if args.seed not in (None, sample.seed):
-        raise gold.GoldError(f"{path} was drawn with seed {sample.seed} and stays that way")
+        raise release_list.SampleError(
+            f"{path} was drawn with seed {sample.seed} and stays that way"
+        )
     return sample
 
 
@@ -186,7 +194,7 @@ def _only_one(path: Path) -> Iterator[None]:
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise gold.GoldError("the tool is already open on these releases") from None
+            raise release_list.SampleError("the tool is already open on these releases") from None
         yield
 
 
@@ -195,15 +203,18 @@ def _label(args: argparse.Namespace) -> None:
     source = Path(args.data) / GUIDANCE_NAME if args.corpus == CORPUS else Path(args.corpus)
     out = Path(args.out)
     if out.suffix != ".jsonl":
-        raise gold.GoldError(f"--out must end in .jsonl, not {out.name!r}")
+        raise release_list.SampleError(f"--out must end in .jsonl, not {out.name!r}")
     everything = read_releases(source)
     sample = _open_sample(args, everything, out)
-    releases = gold.texts_in_order(sample, everything)
-    with _only_one(gold.sample_path(out)):
-        answers = gold.read_answers(sample, out) if out.exists() else {}
+    releases = release_list.texts_in_order(sample, everything)
+    with _only_one(release_list.sample_path(out)):
+        answers = release_list.read_answers(sample, out) if out.exists() else {}
         try:
             label_all(
-                releases, answers, lambda: gold.write_answers(answers, sample, out), args.limit
+                releases,
+                answers,
+                lambda: release_list.write_answers(answers, sample, out),
+                args.limit,
             )
         except (EOFError, KeyboardInterrupt):
             print()
