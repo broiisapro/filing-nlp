@@ -1,8 +1,12 @@
-"""Classify filings with a saved model, and write the shared predictions file."""
+"""Classify filings with a saved model, and write the shared predictions file.
+
+The folder says which task its model is for. A guidance model reads press releases, given as
+`--corpus`, and writes the one label it finds most likely for each.
+"""
 
 import argparse
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -11,14 +15,18 @@ import polars as pl
 import torch
 
 from filing_nlp import schemas
+from filing_nlp.corpus.guidance import read_releases
 from filing_nlp.eval.thresholds import tune_from_corpus
 from filing_nlp.interfaces import Predictor
+from filing_nlp.llm.silver import Prompt
 from filing_nlp.models import artifact
 from filing_nlp.models.chunking import ChunkedPredictor, TokenModel
 
 BATCH_SIZE = 32
 # On the GPU, batches are padded to a multiple of this, so that it sees few different shapes.
 PAD_MULTIPLE = 64
+# In the names of everything that comes from labels nobody really gave.
+MADE_UP = "made-up"
 
 
 class NamedPredictor(Predictor, Protocol):
@@ -71,10 +79,12 @@ def in_batches(
     """One row of label probabilities per filing, in the order given."""
     # Similar lengths together, so little is spent on padding.
     order = sorted(range(len(rows)), key=lambda i: len(rows[i]))
-    result = np.zeros((len(rows), len(schemas.label_keys())), dtype=np.float64)
-    for start in range(0, len(order), batch_size):
-        chosen = order[start : start + batch_size]
-        result[chosen] = classify([rows[i] for i in chosen])
+    found = [
+        classify([rows[i] for i in order[start : start + batch_size]])
+        for start in range(0, len(order), batch_size)
+    ]
+    result = np.zeros((len(rows), found[0].shape[1]), dtype=np.float64)
+    result[order] = np.concatenate(found)
     if not np.isfinite(result).all():
         raise RuntimeError("the model returned probabilities that are not numbers")
     return result
@@ -86,10 +96,12 @@ def probabilities(
 ) -> np.ndarray:
     was_training = model.training
     model.eval()
+    one_label = model.config.problem_type == "single_label_classification"
 
     def classify(batch: list[list[int]]) -> np.ndarray:
         logits = model(**collate(tokenizer, batch, device)).logits.float()
-        found: np.ndarray = torch.sigmoid(logits).cpu().numpy()
+        probs = torch.softmax(logits, dim=1) if one_label else torch.sigmoid(logits)
+        found: np.ndarray = probs.cpu().numpy()
         return found
 
     result = in_batches(rows, batch_size, classify)
@@ -157,6 +169,37 @@ class OnnxPredictor(_FolderPredictor):
         return in_batches(rows, BATCH_SIZE, classify)
 
 
+def excerpts(texts: list[str], settings: Mapping[str, Any]) -> list[str]:
+    """The start of each long release and its passages about the outlook.
+
+    Most releases are many times longer than the model can read, and the outlook can be
+    anywhere. Silver labels come from an excerpt made in the same way.
+    """
+    cutter = Prompt(system="", user="", request={}, **settings)
+    return [cutter.excerpt(text)[0] for text in texts]
+
+
+class GuidancePredictor:
+    """A guidance model folder, run by PyTorch: one label for each press release."""
+
+    def __init__(self, folder: Path | str, device: str | None = None) -> None:
+        self.device = resolve_device(device)
+        self._saved = artifact.load_guidance(folder)
+        self._saved.model.to(self.device).eval()
+        self.version = self._saved.version
+        self.made_up = self._saved.made_up_labels
+        self.name = f"ft-guidance-{MADE_UP}" if self.made_up else "ft-guidance"
+
+    def predict(self, texts: list[str]) -> list[str]:
+        if not texts:
+            return []
+        saved = self._saved
+        read = excerpts(texts, saved.excerpt)
+        rows = encode(saved.tokenizer, read, saved.max_tokens, saved.tail_tokens)
+        probs = probabilities(saved.model, saved.tokenizer, rows, self.device, BATCH_SIZE)
+        return [saved.labels[best] for best in probs.argmax(axis=1)]
+
+
 def load_predictor(
     path: Path | str, device: str | None = None, long_docs: str = "head-tail"
 ) -> NamedPredictor:
@@ -197,8 +240,36 @@ def _choose(corpus: pl.DataFrame, split: str, limit: int | None) -> pl.DataFrame
     return rows if limit is None else rows.head(limit)
 
 
+def _predict_guidance(args: argparse.Namespace) -> tuple[str, int]:
+    """Label press releases. Returns the model's version and how many it labelled."""
+    if args.long_docs == "chunk":
+        raise ValueError("a guidance model reads excerpts: --long-docs chunk is not for it")
+    predictor = GuidancePredictor(args.model, args.device)
+    if predictor.made_up and Path(args.out).stem != predictor.name:
+        raise ValueError(
+            f"this model learned from made-up labels: --out has to be {predictor.name}.parquet"
+        )
+    releases = _choose(read_releases(args.corpus), args.split, args.limit)
+    if releases.is_empty():
+        raise ValueError(f"no press releases in split {args.split!r} of {args.corpus}")
+    found = releases.select(
+        "accession",
+        pl.lit(predictor.name).alias("model"),
+        pl.lit(predictor.version).alias("model_version"),
+        "split",
+        pl.Series("label", predictor.predict(releases["text"].to_list()), dtype=pl.String),
+    )
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    found.write_parquet(args.out)
+    return predictor.version, found.height
+
+
 def run(args: argparse.Namespace) -> int:
     try:
+        if artifact.task_of(args.model) == "guidance":
+            version, count = _predict_guidance(args)
+            print(f"{version}: {count} press releases written to {args.out}")
+            return 0
         corpus = schemas.read_corpus(args.corpus)
         wanted = _choose(corpus, args.split, args.limit)
         if wanted.is_empty():
