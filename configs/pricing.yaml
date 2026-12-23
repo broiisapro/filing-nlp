@@ -1,12 +1,15 @@
 # The price of the LLM baseline, in US dollars per million tokens. Fill all of it in from
 # the provider's pricing page, or leave it empty: a price without a source and a date is
 # refused. `filing-nlp cost` then says "price not set".
-# These are the peak rates, so a cost worked out from them is not too low. Off-peak rates are
-# half: peak is 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday, except Chinese public
-# holidays. Input the provider has cached is billed far lower and is not counted apart here.
+# The committed answers came through a command-line client on a subscription, so no money was
+# paid per call. The price is what the same tokens would cost at API prices, for prompts of
+# up to 100,000 tokens. Longer prompts cost five times as much; no filing comes close.
 llm_baseline:
-  model: deepseek-flash # the name the provider reports in its replies
-  input_usd_per_million: 0.30
-  output_usd_per_million: 1.20
-  source: https://api-docs.deepseek.com/quick_start/pricing
+  model: claude-haiku-5-5 # the name the provider reports in its replies
+  input_usd_per_million: 0.10
+  output_usd_per_million: 0.50
+  source: https://platform.claude.com/docs/en/models/haiku-5-5/overview
   checked_on: 2026-12-22
+  # The client puts text of its own into every request: about 650 tokens, measured with a
+  # one-letter prompt and message. They are not part of this baseline's cost.
+  added_input_tokens: 652

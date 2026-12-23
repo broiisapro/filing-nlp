@@ -171,6 +171,10 @@ def markdown(report: dict[str, Any]) -> str:
             )
         if price:
             lines.append(f"- Price checked on {price['checked_on']}: {price['source']}")
+            lines.append(
+                "- This is what the same tokens would cost at that price: our own prompt and "
+                "the reply, thinking included. It is not a record of money paid"
+            )
             if price["model"] and price["model"] != report["model"]:
                 lines.append(
                     f"- Warning: the price is for {price['model']}, "

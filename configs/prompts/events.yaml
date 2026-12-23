@@ -10,6 +10,7 @@ cut_note: "[... the middle of this filing was left out to fit ...]"
 
 # Further fields sent with every request. With thinking on, which is some models' default,
 # the reasoning is billed and can use up the reply limit before an answer is written.
+# These reach a server called over HTTP. A command-line client takes its own options.
 request:
   thinking:
     type: disabled
