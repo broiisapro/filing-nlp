@@ -238,6 +238,23 @@ def test_the_test_corpus_does_not_replace_the_real_one(
     assert (tmp_path / "corpus.parquet").read_bytes() == b"real"
 
 
+def test_a_limited_build_does_not_replace_a_corpus(
+    server: FakeSec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with server.open(tmp_path) as sec:
+        assert fetch(sec, tmp_path, COMPANIES, RULES) == 0
+    line = ["build-corpus", "--data", str(tmp_path), "--out"]
+    assert main([*line, str(tmp_path)]) == 0
+    full = (tmp_path / "corpus.parquet").read_bytes()
+    assert main([*line, str(tmp_path), "--limit", "5"]) == 2
+    assert "--out" in capsys.readouterr().err
+    assert (tmp_path / "corpus.parquet").read_bytes() == full
+    # Elsewhere it works, and a full build may always replace a corpus.
+    assert main([*line, str(tmp_path / "trial"), "--limit", "5"]) == 0
+    assert main([*line, str(tmp_path / "trial")]) == 0
+    assert (tmp_path / "trial" / "corpus.parquet").read_bytes() == full
+
+
 def test_build_lists_filings_from_the_same_day_as_fetch(server: FakeSec, tmp_path: Path) -> None:
     """Fetch skips lists that end before 2019. Build must not ask for them."""
     lists = "https://data.sec.gov/submissions/"
