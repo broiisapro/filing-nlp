@@ -1,7 +1,8 @@
 """Every call to a language model goes through here.
 
 `MockProvider` is for tests, `LiveProvider` calls a chat-completions server and costs
-money, and `recordings.RecordedProvider` replays what a live run saved.
+money, `CommandProvider` runs a command-line client, and `recordings.RecordedProvider`
+replays what a live run saved.
 
 The key and the extra header values never appear in a log, an error or an answer.
 """
@@ -12,12 +13,16 @@ import logging
 import math
 import os
 import re
+import shlex
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import version
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
 import httpx
@@ -28,6 +33,24 @@ BASE_URL_VAR = "LLM_BASE_URL"
 MODEL_VAR = "LLM_MODEL"
 KEY_VAR = "LLM_API_KEY"
 HEADERS_VAR = "LLM_EXTRA_HEADERS"  # optional: a JSON object of further request headers
+COMMAND_VAR = "LLM_COMMAND"  # a command-line client to run in place of calling a server
+
+SYSTEM_SLOT = "{system}"  # where the command takes the system prompt
+AT_ONCE = 4  # the most commands running at the same moment
+# The command gets these variables and no others, so that no key or token set in this
+# shell can reach it, and it signs in the way it was set up to.
+_COMMAND_ENV = ("HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
+LIMIT_REACHED = "a limit was reached"  # in the message of a run that a later one can finish
+_SIGN_IN_REPORT = re.compile(
+    r"/login|not logged in|log ?in again|sign ?in again|invalid api key|authentication[_ ]error"
+    r"|oauth|credentials",
+    re.IGNORECASE,
+)
+_LIMIT_REPORT = re.compile(
+    r"(usage|session|weekly|daily|monthly|rate|spend)[ _-]?limit|limit (reached|will reset)"
+    r"|hit your [^.]{0,30}limit|quota|too many requests",
+    re.IGNORECASE,
+)
 
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 LONGEST_WAIT = 60.0
@@ -47,7 +70,11 @@ class ProviderError(RuntimeError):
         self.status = status  # the HTTP status, when the server's answer was the problem
 
 
-class CallLimitReached(ProviderError):
+class RunOver(ProviderError):
+    """No further request should be made in this run."""
+
+
+class CallLimitReached(RunOver):
     """Sending another request would go past the limit the run was given."""
 
 
@@ -263,3 +290,137 @@ class LiveProvider:
         return Completion(
             self.settings.redact(content or ""), read, written, self.settings.redact(model)
         )
+
+
+@dataclass(frozen=True)
+class CommandSettings:
+    command: tuple[str, ...]  # the program and its arguments, one of them holding {system}
+    model: str  # the only model whose answers are taken
+
+    def __post_init__(self) -> None:
+        if not self.command:
+            raise ProviderError(f"{COMMAND_VAR} is empty")
+        if not any(SYSTEM_SLOT in part for part in self.command[1:]):
+            raise ProviderError(f"{COMMAND_VAR} needs {SYSTEM_SLOT} where the system prompt goes")
+        if shutil.which(self.command[0]) is None:
+            raise ProviderError(f"{COMMAND_VAR}: there is no program {self.command[0]!r}")
+        if not self.model:
+            raise ProviderError(f"{MODEL_VAR} must name the model the command calls")
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "CommandSettings":
+        env = os.environ if env is None else env
+        try:
+            command = shlex.split(env.get(COMMAND_VAR, ""))
+        except ValueError as error:
+            raise ProviderError(f"{COMMAND_VAR} cannot be split into words: {error}") from None
+        return cls(tuple(command), env.get(MODEL_VAR, "").strip())
+
+
+class CommandProvider:
+    """Runs a command-line client, at most `max_calls` times and `AT_ONCE` at a time.
+
+    The system prompt is put into the command, the rest of the messages go in on stdin,
+    and one JSON object is read from stdout: the answer under `result`, token counts under
+    `usage` and the models that replied as the keys of `modelUsage`. The command runs in an
+    empty folder of its own. It cannot be told how to sample or what form to reply in.
+    """
+
+    def __init__(self, settings: CommandSettings, *, max_calls: int, timeout: float = 300.0):
+        if type(max_calls) is not int or max_calls < 1:
+            raise ValueError("max_calls must be a whole number of at least 1")
+        self.settings = settings
+        self.max_calls = max_calls
+        self.calls = 0
+        self.seconds = 0.0  # spent waiting for the command, over all calls
+        self._timeout = timeout
+        self._lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(AT_ONCE)
+        self._folder = tempfile.TemporaryDirectory(prefix="filing-nlp-")
+
+    def close(self) -> None:
+        self._folder.cleanup()
+
+    def _count_call(self) -> None:
+        with self._lock:
+            if self.calls >= self.max_calls:
+                raise CallLimitReached(f"the limit of {self.max_calls} calls is used up")
+            self.calls += 1
+
+    def complete(
+        self, messages: list[Message], response_format: dict[str, Any] | None = None
+    ) -> Completion:
+        system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+        said = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
+        program, *arguments = self.settings.command
+        words = [program, *(word.replace(SYSTEM_SLOT, system) for word in arguments)]
+        env = {name: os.environ[name] for name in _COMMAND_ENV if name in os.environ}
+        with self._slots:
+            self._count_call()
+            started = time.monotonic()
+            try:
+                done = subprocess.run(
+                    words,
+                    input=said,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    cwd=self._folder.name,
+                    env=env,
+                    timeout=self._timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                raise ProviderError(f"the command gave no reply in {self._timeout:g} s") from None
+            except OSError as error:
+                raise RunOver(f"the command cannot be run: {type(error).__name__}") from None
+            finally:
+                with self._lock:
+                    self.seconds += time.monotonic() - started
+        return self._read(done)
+
+    def _read(self, done: "subprocess.CompletedProcess[str]") -> Completion:
+        try:
+            data = json.loads(done.stdout)
+            failed = data["is_error"] or done.returncode != 0
+        except (ValueError, LookupError, TypeError):
+            said = (done.stderr.strip() or done.stdout.strip())[:300]
+            self._failure(f"unreadable reply from the command: {said}", None)
+        if failed:
+            status = data.get("api_error_status")
+            said = str(data.get("result") or data.get("subtype"))[:300]
+            self._failure(f"the command failed: {said}", status)
+        try:
+            text = data["result"]
+            usage = data["usage"]
+            read = sum(
+                _count(usage.get(name))
+                for name in (
+                    "input_tokens",
+                    "cache_creation_input_tokens",
+                    "cache_read_input_tokens",
+                )
+            )
+            written = _count(usage.get("output_tokens"))
+            models = sorted(data["modelUsage"])
+            if not isinstance(text, str) or not models:
+                raise TypeError("no answer or no model")
+        except (LookupError, TypeError, AttributeError):
+            raise ProviderError("unreadable reply from the command") from None
+        if models != [self.settings.model]:
+            raise RunOver(
+                f"the reply came from {', '.join(models)}, not only {self.settings.model}, "
+                f"the model in {MODEL_VAR}"
+            )
+        bare = not text.lstrip().startswith(("{", "`"))
+        if bare and len(text) < 200 and _LIMIT_REPORT.search(text):
+            self._failure(text, 429)  # a notice in place of an answer is not one
+        return Completion(text, read, written, self.settings.model)
+
+    def _failure(self, problem: str, status: object) -> NoReturn:
+        problem = " ".join(problem.split())  # one line, so the whole report stays together
+        if status == 429 or _LIMIT_REPORT.search(problem):
+            raise RunOver(f"{LIMIT_REACHED}, run again once it has reset: {problem}", 429)
+        if status in (401, 403) or _SIGN_IN_REPORT.search(problem):
+            raise RunOver(f"the client is not signed in or may not use the model: {problem}")
+        raise ProviderError(problem, status if isinstance(status, int) else None)
