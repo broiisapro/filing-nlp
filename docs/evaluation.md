@@ -6,7 +6,7 @@ This part scores the models on the same filings, compares them and lists their m
 
 - `filing-nlp eval` reads one predictions file per model. It writes a JSON report per model and a Markdown page that puts the models side by side.
 - `filing-nlp errors` lists each model's most confident mistakes and counts which labels get confused.
-- Every real scoring of the test split is recorded in a file, called the ledger.
+- Every real scoring of the test split is recorded in a file, called the ledger ([repeat checks](#the-ledger-and-practice-runs) in separate clones are not).
 
 The results on the real test split are in the [model comparison](../reports/comparison.md) and in [what the models get wrong](../reports/errors.md). `eval --task guidance` is described with the [guidance task](guidance.md), and `ask-eval` with [search](search.md).
 
@@ -58,7 +58,7 @@ A name such as `tfidf-first-200` is the same baseline reading only the first 200
 
 ### The ledger and practice runs
 
-A real run on the test split appends one line per model to `reports/test-evaluations.jsonl`, before any score is written. The line holds the time, model, version, corpus hash, number of filings, git commit and whether there were uncommitted changes. The `eval` reports say how many times each model has been scored.
+A real run on the test split appends one line per model to `reports/test-evaluations.jsonl`, before any score is written. The line holds the time, model, version, corpus hash, number of filings, git commit and whether there were uncommitted changes. The `eval` reports say how many times each model has been scored. Repeat runs of already scored versions in a separate clone, made to see that the figures come out the same, are not listed. A version that has not been scored before is always recorded.
 
 A run is a practice run when every filing in the split is one of those listed in `tests/fixtures/sec/accessions.txt`. Practice runs are not recorded. Their file names contain `-practice`, which git ignores under `reports/`.
 

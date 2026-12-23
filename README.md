@@ -188,7 +188,7 @@ The intervals for macro and micro F1 are in [Results](#results). Single labels h
 - Training, validation and test are separate periods of time, and some companies are in no training filing.
 - A text that appeared in an earlier split is dropped from the later one.
 - The baseline is also run on only the start of each filing, to catch a heading that was left behind.
-- Thresholds and settings are chosen on validation. Each test scoring is logged in [a record](reports/test-evaluations.jsonl).
+- Thresholds and settings are chosen on validation. Each test scoring is logged in [a record](reports/test-evaluations.jsonl). Repeat runs of already scored versions in a separate copy of the repository, made to see that the figures come out the same, are not listed there.
 
 ## Search with checked quotes
 
