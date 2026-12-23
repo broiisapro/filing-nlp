@@ -292,16 +292,16 @@ def run(args: argparse.Namespace) -> int:
     if args.sample_from and args.limit:
         print("eval: --sample-from and --limit can't be used together", file=sys.stderr)
         return 2
-    by_hand = args.task == "guidance"
-    if by_hand and (not args.gold or args.sample_from or args.split != "test"):
+    releases = args.task == "guidance"
+    if releases and (args.sample_from or args.split != "test"):
         print(
-            "eval: --task guidance needs --gold and scores exactly those test releases, "
+            "eval: --task guidance scores exactly the listed test releases, "
             "so --split and --sample-from don't apply",
             file=sys.stderr,
         )
         return 2
     try:
-        return guidance.run(args) if by_hand else _evaluate(args)
+        return guidance.run(args) if releases else _evaluate(args)
     except (OSError, ValueError, pl.exceptions.PolarsError) as error:
         print(f"eval failed: {error}", file=sys.stderr)
         return 1
