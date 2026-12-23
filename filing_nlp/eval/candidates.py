@@ -1,7 +1,7 @@
 """Get what a model said about the filings of a split, ready to be scored."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +29,18 @@ class Candidate:
     yes_or_no: bool  # answers 0 or 1, so it has no probabilities to calibrate
     rows: ScoredRows
 
+    def only(self, chosen: slice | NDArray[np.bool_]) -> "Candidate":
+        """The same model on some of its filings, still in corpus order."""
+        rows = self.rows
+        kept = ScoredRows(
+            accessions=np.array(rows.accessions)[chosen].tolist(),
+            truth=rows.truth[chosen],
+            probs=rows.probs[chosen],
+            abstained=rows.abstained[chosen],
+            heldout_company=rows.heldout_company[chosen],
+        )
+        return replace(self, rows=kept)
+
     @property
     def decided(self) -> NDArray[np.bool_]:
         """The labels it gives each filing."""
@@ -47,9 +59,12 @@ def predictions_path(folder: Path | str, name: str) -> Path:
 
 
 def load_candidate(
-    name: str, corpus: pl.DataFrame, folder: Path | str, split: str
+    name: str, corpus: pl.DataFrame, folder: Path | str, split: str, *, partial: bool = False
 ) -> Candidate | None:
     """None if the model has no predictions file yet.
+
+    With `partial`, the model may leave filings of the split out, and has rows only for the
+    ones it covers. Otherwise that is refused.
 
     The TF-IDF baseline is always trained again on this corpus, which takes little time and
     means its file can't be left over from another one.
@@ -68,6 +83,11 @@ def load_candidate(
     written_as = predictions["model"][0]
     if written_as != name:
         raise CandidateError(f"{path} holds predictions of {written_as!r}, not of {name!r}")
+    if partial:
+        covered = predictions.filter(pl.col("split") == split)["accession"]
+        if covered.is_empty():
+            raise CandidateError(f"{name} has no predictions for {split} filings")
+        corpus = corpus.filter(pl.col("accession").is_in(covered.to_list()))
     try:
         rows = scored_rows(corpus, predictions, split)
     except ValueError as error:
