@@ -8,7 +8,7 @@ import argparse
 import re
 import sys
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import combinations
@@ -63,6 +63,12 @@ class Run:
     @property
     def counts_as_test(self) -> bool:
         return self.split == "test" and not self.practice
+
+
+def whole_split(split: str, accessions: Iterable[str], corpus_sha256: str) -> Run:
+    """A run on every filing of a split, for commands that only read finished predictions."""
+    practice = ledger.is_practice(accessions)
+    return Run(split, practice, None, corpus_sha256, metrics.BOOTSTRAP_SEED)
 
 
 def names_problem(names: list[str]) -> str | None:

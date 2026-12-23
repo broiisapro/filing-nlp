@@ -27,7 +27,7 @@ from filing_nlp.corpus import clean
 from filing_nlp.corpus.labels import IGNORED_ITEMS, labels_for
 from filing_nlp.eval import ledger
 from filing_nlp.eval.files import write_json
-from filing_nlp.eval.report import load_all
+from filing_nlp.eval.report import load_all, whole_split
 from filing_nlp.sec.client import SecClient
 
 MISSING, REFERENCE, NOT_READ, READ = "not in the document", "only a reference", "not read", "read"
@@ -116,8 +116,9 @@ def check(args: argparse.Namespace) -> int:
     rows = corpus.filter(pl.col("split") == args.split)
     corpus_hash = schemas.file_sha256(args.corpus)
     candidates = [c for c in load_all(args.models, corpus, args.preds, args.split).values() if c]
+    run = whole_split(args.split, rows["accession"], corpus_hash)
     for candidate in candidates:
-        if args.split == "test" and not ledger.was_scored(
+        if run.counts_as_test and not ledger.was_scored(
             candidate.name, candidate.version, corpus_hash, rows.height
         ):
             print(f"{candidate.name} has not been scored yet, run eval first", file=sys.stderr)
@@ -177,7 +178,7 @@ def check(args: argparse.Namespace) -> int:
         "filings_where_edgar_and_the_document_differ": differ,
         "models": models,
     }
-    out = Path(args.out) / "label-checks.json"
+    out = Path(args.out) / f"label-checks{run.suffix}.json"
     write_json(report, out)
     print(f"{len(differ)} of {len(text)} filings: EDGAR and the document differ. {out}")
     for name, model in models.items():

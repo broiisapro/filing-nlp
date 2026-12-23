@@ -1,9 +1,15 @@
 """Labels compared with the headings printed in the filing."""
 
+import json
+import shutil
 from pathlib import Path
 
+import polars as pl
+import pytest
 from transformers import AutoTokenizer
 
+from filing_nlp import schemas
+from filing_nlp.analysis import sections as command
 from filing_nlp.analysis.sections import (
     MISSING,
     NOT_READ,
@@ -13,8 +19,10 @@ from filing_nlp.analysis.sections import (
     sections,
     unread_parts,
 )
+from filing_nlp.cli import main
 from filing_nlp.corpus.clean import clean_text, decode_html, html_to_text
 from filing_nlp.corpus.labels import labels_for
+from filing_nlp.eval import ledger
 from filing_nlp.sec.client import SecClient
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -97,3 +105,40 @@ def test_headings_of_the_committed_filings_match_their_labels() -> None:
     assert checked > 10
     # Results of operations, which the company entered on EDGAR under the wrong number.
     assert differ == {"0000101829-19-000004": (["item_2_01"], ["item_2_02"])}
+
+
+def test_every_split_has_a_file_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger, "LEDGER_PATH", tmp_path / "ledger.jsonl")
+    data, model, out = tmp_path / "data", tmp_path / "model", tmp_path / "out"
+    shutil.copytree(FIXTURES / "tiny_model", model)
+    (model / "training.json").write_text(json.dumps({"max_tokens": 32, "tail_tokens": 8}))
+    build = ["build-corpus", "--offline", "--fixtures", str(FIXTURES / "sec"), "--out", str(data)]
+    assert main(build) == 0
+    shutil.copytree(FIXTURES / "sec", data, dirs_exist_ok=True)  # The command reads both there.
+    keys = schemas.label_keys()
+    answers = schemas.read_corpus(data / "corpus.parquet").select(
+        "accession",
+        pl.lit("ft").alias("model"),
+        pl.lit("ft-1").alias("model_version"),
+        "split",
+        pl.lit(False).alias("abstained"),
+        *(pl.lit(0.1).alias(f"prob_{key}") for key in keys),
+    )
+    predictions = tmp_path / "preds" / "ft.parquet"
+    schemas.write_predictions(answers, predictions)
+    schemas.write_thresholds(dict.fromkeys(keys, 0.5), schemas.thresholds_path(predictions))
+    out.mkdir()
+    (out / "label-checks.json").write_text("about the real test split")
+
+    names = {"validation": "validation-practice", "test": "practice"}
+    for split, name in names.items():
+        paths = ["--corpus", str(data / "corpus.parquet"), "--preds", str(predictions.parent)]
+        options = ["--model-folder", str(model), "--out", str(out), "--split", split]
+        assert command.main([*paths, *options]) == 0
+        report = json.loads((out / f"label-checks-{name}.json").read_text())
+        assert (report["split"], report["filings"]) == (
+            split,
+            answers.filter(pl.col("split") == split).height,
+        )
+    assert (out / "label-checks.json").read_text() == "about the real test split"
+    assert not ledger.LEDGER_PATH.exists()

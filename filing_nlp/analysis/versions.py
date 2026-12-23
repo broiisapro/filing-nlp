@@ -28,7 +28,7 @@ from filing_nlp.eval import ledger, metrics
 from filing_nlp.eval.candidates import Candidate
 from filing_nlp.eval.comparison import table
 from filing_nlp.eval.files import write_json
-from filing_nlp.eval.report import load_all
+from filing_nlp.eval.report import load_all, whole_split
 
 GROUPS = {"long": "too long for the main model to read whole", "short": "read whole"}
 
@@ -109,7 +109,8 @@ def check(args: argparse.Namespace) -> int:
     candidates = [candidate for candidate in loaded.values() if candidate]
     if len(candidates) < len(args.models):
         return 1
-    if args.split == "test" and not ledger.is_practice(rows["accession"]):
+    run = whole_split(args.split, rows["accession"], corpus_hash)
+    if run.counts_as_test:
         for candidate in candidates:
             if not ledger.was_scored(candidate.name, candidate.version, corpus_hash, rows.height):
                 print(f"{candidate.name} has not been scored yet, run eval first", file=sys.stderr)
@@ -126,7 +127,7 @@ def check(args: argparse.Namespace) -> int:
         "versions": {candidate.name: candidate.version for candidate in candidates},
         **compare(candidates, np.array([part is not None for part in unread])),
     }
-    out = args.out / "long-filings.json"
+    out = args.out / f"long-filings{run.suffix}.json"
     write_json(report, out)
     print(render(report))
     print(f"written to {out}")
