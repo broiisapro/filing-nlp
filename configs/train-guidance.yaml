@@ -7,8 +7,8 @@ base_revision: 8949b909ec900327062f0ebf497f51aef5e6f0c8
 corpus: data/guidance.parquet
 # Written by `filing-nlp predict-llm --task guidance --split train`.
 labels: data/guidance-silver.parquet
-# Releases listed here are never trained on.
-gold: data/labels/guidance_gold.sample.json
+# The listed test releases, never trained on.
+test_releases: data/labels/guidance_test_releases.json
 # With labels that are made up, the folder has to have "made-up" in its name.
 out: artifacts/guidance-model
 seed: 13
