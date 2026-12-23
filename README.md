@@ -48,7 +48,7 @@ Here the encoder is still ahead of TF-IDF, by 0.062 (0.016 to 0.108) on macro F1
 
 ### Speed, memory and cost
 
-<!-- from-reports:speed cfc0dcae00f4 -->
+<!-- from-reports:speed 618cb7bdf436 -->
 | Model | Median time for one filing | Filings a second, batches of 32 | API cost per 1,000 |
 | --- | --- | --- | --- |
 | TF-IDF baseline, CPU | 0.6 ms | 5,172 | no API fee |
@@ -79,7 +79,7 @@ The LLM's cost ($20.84 for the whole test split) is what the same tokens would c
 
 ### Two other versions of the encoder
 
-<!-- from-reports:variants 39e122b39ff4 -->
+<!-- from-reports:variants eef6879e5160 -->
 **Neither replaces the main model.** Each was judged on the validation filings first, and the test split was scored afterwards. Test split, 5,782 filings, 95% intervals:
 
 | Version | Macro F1 | Micro F1 |
