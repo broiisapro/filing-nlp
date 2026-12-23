@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Everything that can be checked from a clean checkout without a network connection to SEC or a
 # model provider, a key or a trained model: lint, types, tests, then from the committed filings to
-# a scored baseline. Nothing is written inside the checkout.
+# a scored baseline. Last, the figures in the README are checked against the files they come from.
+# Nothing is written inside the checkout.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,6 +27,8 @@ step uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/l
   --corpus "$out/corpus.parquet" --split test --out "$out/preds/llm.parquet"
 step uv run filing-nlp eval --corpus "$out/corpus.parquet" --models tfidf,llm --split test \
   --preds "$out/preds" --out "$out/reports"
+step uv run python scripts/readme_numbers.py --check
+step uv run python scripts/readme_numbers.py --self-test
 
 echo
 echo "All offline checks passed."
