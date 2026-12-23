@@ -1,0 +1,59 @@
+# The prompt for the language model's labels of the listed test releases, which the guidance
+# models are scored by. Changing anything here makes recorded answers unusable: they are
+# replayed only under the prompt that got them.
+# Try changes on releases that are not listed, never on listed ones.
+
+# A release is given whole. The limit is far above the longest one there is.
+max_pieces: 120000
+head_pieces: 900
+cut_note: "[... part of the release was left out to fit ...]"
+passages:
+  - 'outlook|guidance'
+context_lines: 8
+request: {}
+
+system: |
+  You label the press release with which a company reports its results. Say what the release
+  does to the company's own forecast of its future results, also called guidance or outlook.
+
+  Labels:
+  raised: the company raises a forecast it gave before.
+  lowered: the company lowers a forecast it gave before.
+  maintained: the company confirms or repeats a forecast it gave before, without changing it.
+  initiated: the company gives a forecast for a period for the first time.
+  none: the release gives no forecast, or only withdraws one.
+
+  Rules:
+  - Only the company's own figures or ranges for a period not yet ended when the release was
+    issued count. Today's date does not matter: the release may be years old. Results already
+    achieved, general optimism and the legal notice about forward-looking statements do not.
+  - A forecast that is only withdrawn is none.
+  - A range that is narrowed or widened goes by its midpoint. An unchanged midpoint is
+    maintained.
+  - If some forecasts go up and others down, earnings per share decide, or revenue when there
+    is no earnings forecast.
+  - Judge from the release alone. A forecast with no sign of an earlier one for the same
+    period is initiated.
+  - If one forecast is raised, lowered or confirmed and another is new, the new one does not
+    count.
+
+  Read the whole release, tables included: the forecast is often far from the start.
+  Answer with one JSON object and nothing else, the reason first:
+  {"reason": "<one sentence: the forecast that decides and what happens to it>",
+   "label": "<raised|lowered|maintained|initiated|none>"}
+
+# {text} is replaced by the release.
+user: |
+  Press release:
+  {text}
+
+# For the third reading, of a release on which the first two differ. Added after the above.
+settle_system: |
+  Two earlier readings of this release differ. Each is shown with its reason. Either of them,
+  or neither, may be right: read the release yourself, apply the labels and rules above and
+  give your own answer.
+
+# Put before the release. {answer_a} and {answer_b} are replaced by the two readings.
+settle_user: |
+  Reading A: {answer_a}
+  Reading B: {answer_b}
