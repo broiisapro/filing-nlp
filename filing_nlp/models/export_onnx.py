@@ -5,8 +5,10 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import numpy as np
+import onnx
 import torch
 from onnxruntime.quantization import QuantType, quantize_dynamic
 
@@ -37,21 +39,40 @@ def _example(vocabulary: int, rows: int, length: int) -> tuple[torch.Tensor, tor
     return ids, mask
 
 
-def _export_float(model: torch.nn.Module, vocabulary: int, path: Path) -> None:
+def _drop_debug_data(path: Path) -> None:
+    """Take out the exporter's notes: stack traces with this machine's folders and line numbers.
+
+    The version is a hash of the file, so they would change it when the model has not changed.
+    """
+    model = onnx.load(path)
+    graph = model.graph
+    parts: list[Any] = [model, graph, *graph.node, *graph.value_info, *graph.input, *graph.output]
+    for part in parts:
+        part.ClearField("metadata_props")
+        part.ClearField("doc_string")
+    onnx.save(model, path)
+
+
+def _export_float(model: _Logits, vocabulary: int, path: Path) -> None:
     batch = torch.export.Dim("batch", min=1, max=4096)
     length = torch.export.Dim("length", min=2, max=8192)
     shape = {0: batch, 1: length}
-    torch.onnx.export(
-        model,
-        _example(vocabulary, 2, 70),
-        path,
-        input_names=["input_ids", "attention_mask"],
-        output_names=["logits"],
-        dynamic_shapes={"input_ids": shape, "attention_mask": shape},
-        dynamo=True,
-        external_data=False,
-        verbose=False,
-    )
+    # ModernBERT loops over a set of strings, which Python orders differently in every process.
+    # In a fixed order, the same model gives the same file and so the same version.
+    library = sys.modules[type(model.model).__module__]
+    with mock.patch.object(library, "set", lambda items=(): sorted(set(items)), create=True):
+        torch.onnx.export(
+            model,
+            _example(vocabulary, 2, 70),
+            path,
+            input_names=["input_ids", "attention_mask"],
+            output_names=["logits"],
+            dynamic_shapes={"input_ids": shape, "attention_mask": shape},
+            dynamo=True,
+            external_data=False,
+            verbose=False,
+        )
+    _drop_debug_data(path)
 
 
 @torch.inference_mode()

@@ -2,6 +2,9 @@
 
 import argparse
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +93,35 @@ def test_int8_weights_cannot_overflow_on_any_cpu(model_folder: Path) -> None:
 
     assert len(weights) >= 3 * 4  # four matrices in each of the three layers
     assert max(int(np.abs(weight.astype(int)).max()) for weight in weights) <= 64
+
+
+def test_exporting_again_gives_the_same_version(model_folder: Path) -> None:
+    """Python shuffles sets of strings per process; 1 and 3 order the attention types differently."""
+    script = (
+        "import sys; from filing_nlp.models import export_onnx as e; e.export(*sys.argv[1:], True)"
+    )
+    folders = [model_folder.parent / f"again-{seed}" for seed in (1, 3)]
+    exports = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, str(model_folder), str(folder)],
+            env={**os.environ, "PYTHONHASHSEED": folder.name[-1]},
+        )
+        for folder in folders
+    ]
+    assert [process.wait() for process in exports] == [0, 0]
+    first, second = (predict.load_predictor(folder).version for folder in folders)
+    assert first == second
+
+
+@pytest.mark.parametrize(("name", "int8"), [("float.onnx", False), ("int8.onnx", True)])
+def test_file_holds_nothing_about_the_machine_that_made_it(
+    model_folder: Path, name: str, int8: bool
+) -> None:
+    """Paths and line numbers would also give the same model another version elsewhere."""
+    content = (export(model_folder, name, int8) / "model.onnx").read_bytes()
+    assert b"stack_trace" not in content
+    assert b"export_onnx" not in content
+    assert str(Path.home()).encode() not in content
 
 
 def test_folder_says_what_it_is_and_where_it_came_from(model_folder: Path) -> None:
