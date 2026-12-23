@@ -43,6 +43,20 @@ class Result:
     """What the model was given."""
 
 
+def group_size(predictor: Predictor, most: int) -> int:
+    """How many of `most` texts the model is given at a time."""
+    return min(most, INT8_GROUP) if predictor.version.startswith("ft-onnx-") else most
+
+
+def predict_in_groups(predictor: Predictor, texts: list[str], size: int) -> list[dict[str, float]]:
+    """`predict` over the texts, `size` of them at a time."""
+    return [
+        row
+        for start in range(0, len(texts), size)
+        for row in predictor.predict(texts[start : start + size])
+    ]
+
+
 class Classifier:
     def __init__(
         self, predictor: Predictor, filings: FilingStore, *, max_items: int = MAX_ITEMS
@@ -54,7 +68,7 @@ class Classifier:
         self._predictor = predictor
         self._filings = filings
         self._max_items = max_items
-        self._group = INT8_GROUP if predictor.version.startswith("ft-onnx-") else max_items
+        self._group = group_size(predictor, max_items)
         self._lock = threading.Lock()  # A model and its tokenizer take one caller at a time.
 
     def classify_texts(self, texts: list[str]) -> list[Result]:
@@ -86,11 +100,8 @@ class Classifier:
         # Cleaning can leave nothing, for a filing that only lists exhibits. The model would
         # still give numbers for an empty text, and they would mean nothing.
         full = [text for text in texts if text]
-        rows: list[dict[str, float]] = []
         with self._lock:
-            for start in range(0, len(full), self._group):
-                rows += self._predictor.predict(full[start : start + self._group])
-        answers = iter(rows)
+            answers = iter(predict_in_groups(self._predictor, full, self._group))
         results = []
         for accession, text in zip(accessions, texts, strict=True):
             probabilities = next(answers) if text else None

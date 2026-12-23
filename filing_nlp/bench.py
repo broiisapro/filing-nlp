@@ -1,8 +1,10 @@
 """`filing-nlp bench`: how long the classifier takes, on filings of real length.
 
-Times are for one call of `predict`, which is what a caller waits for. The first calls
-of each run are thrown away. The report says which machine and library versions the
-numbers came from, and how busy the machine was.
+A time is how long the model takes over one batch, handed to it as `serve` hands it a
+request. That is one call of `predict`, except for an int8 model, which gets a large batch
+in groups; `filings_at_once` in each result says how many it was given. The first calls of
+each run are thrown away. The report says which machine and library versions the numbers
+came from, and how busy the machine was.
 
 `--model tfidf` times the TF-IDF baseline on the same filings and batches. It is fitted
 from the corpus first, as for its predictions, which takes a while and is not timed.
@@ -37,7 +39,12 @@ from filing_nlp import schemas
 from filing_nlp.interfaces import Predictor
 from filing_nlp.models import tfidf
 from filing_nlp.serve.api import MAX_BODY_BYTES
-from filing_nlp.serve.classify import MAX_ITEMS, MAX_TEXT_CHARS
+from filing_nlp.serve.classify import (
+    MAX_ITEMS,
+    MAX_TEXT_CHARS,
+    group_size,
+    predict_in_groups,
+)
 from filing_nlp.serve.model import STUB, ModelUnavailable, open_predictor
 
 TFIDF = "tfidf"
@@ -58,26 +65,28 @@ def measure(
     batch_size: int,
     clock: Callable[[], float] = time.perf_counter,
 ) -> dict[str, float]:
-    """Time `predict` on full batches, going round the texts again if they run out."""
+    """Time the model on full batches, going round the texts again if they run out."""
     calls = max(MIN_CALLS, math.ceil(len(texts) / batch_size))
 
     def batch(number: int) -> list[str]:
         start = number * batch_size
         return [texts[i % len(texts)] for i in range(start, start + batch_size)]
 
+    group = group_size(predictor, batch_size)
     for number in range(WARMUP_CALLS):
-        predictor.predict(batch(number))
+        predict_in_groups(predictor, batch(number), group)
     times = []
     for number in range(calls):
         documents = batch(number)
         start = clock()
-        predictor.predict(documents)
+        predict_in_groups(predictor, documents, group)
         times.append((clock() - start) * 1000)
 
     total_ms = sum(times)
     documents_timed = calls * batch_size
     return {
         "batch_size": batch_size,
+        "filings_at_once": group,
         "calls": calls,
         "documents": documents_timed,
         "p50_ms": float(np.percentile(times, 50)),
@@ -249,6 +258,12 @@ def _table(report: dict[str, Any]) -> str:
             f"batch {result['batch_size']:<4}{result['p50_ms']:>10.2f}{result['p95_ms']:>10.2f}"
             f"{result['ms_per_document']:>10.2f}{result['documents_per_second']:>10.1f}"
         )
+    lines += [
+        f"batch {result['batch_size']}: the model got {result['filings_at_once']} filings at "
+        "a time, as `serve` gives them to it"
+        for result in report["results"]
+        if result["filings_at_once"] < result["batch_size"]
+    ]
     if memory := report.get("peak_memory_bytes"):
         lines.append(f"peak memory of a server with the model: {memory / 1e9:.2f} GB")
     if report["busy"]:
