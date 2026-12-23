@@ -300,7 +300,7 @@ def test_the_page_says_that_a_language_model_made_the_labels(tmp_path: Path) -> 
     top = page[: page.index("| Model |")]
     assert "A language model made these labels, not a person." in top
     assert "Same label as a language model" in page
-    assert "No person has checked the labels." in page
+    assert "No person has checked them." in page
     for wrong in ("gold", "human", "by hand", "one person's reading"):
         assert wrong not in page.lower()
 
@@ -326,7 +326,10 @@ def test_agreement_of_the_two_passes(tmp_path: Path) -> None:
     assert found["kappa"]["value"] == pytest.approx(cohen_kappa_score(first, second))
     page = (tmp_path / "out" / "comparison-guidance.md").read_text()
     assert "the same label for 3 of 7 releases (42.9%)" in page
-    assert "4 releases were settled" in page
+    assert "4 releases were settled: 1 as the first pass had it, 2 as the second" in page
+    assert "it was judging its own answers" in page
+    assert "Both models come from the same maker" in page
+    assert "`lowered` has only 1 of the 7 releases" in page
 
 
 @pytest.mark.parametrize(

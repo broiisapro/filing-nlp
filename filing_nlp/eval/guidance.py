@@ -38,6 +38,7 @@ COLUMNS = ("accession", "model", "model_version", "split", "label")
 NOT_DEFINED = "not defined"
 MOST_COMMON, KEYWORD_RULE = "most-common", "keyword-rule"
 UNREADABLE = "no readable answer"
+FEW = 30  # with fewer releases of a label, the page warns about its F1
 MADE_BY_A_MODEL = (
     "**A language model made these labels, not a person.** Every score below is agreement with "
     "a language model's labels. It doesn't show how often a person would agree."
@@ -217,10 +218,10 @@ def _how_made(made: Mapping[str, Any]) -> list[str]:
         f"- The two passes gave the same label for {releases - settled} of {releases} releases "
         f"({1 - settled / releases:.1%}). Cohen's kappa between them is {kappa}.",
         f"- {settled} releases were settled: {taken['first']} as the first pass had it, "
-        f"{taken['second']} as the second had it, {taken['neither']} as neither.",
-        "- Two language models can make the same mistake, so their agreement doesn't show that "
-        "the labels are right. The one that settled had given one of the two answers, so it may "
-        "lean towards its own. No person has checked the labels.",
+        f"{taken['second']} as the second had it, {taken['neither']} as neither. The model that "
+        "settled them is the one of the first pass, so it was judging its own answers.",
+        "- Both models come from the same maker and can make the same mistakes. High agreement "
+        "doesn't show that the labels are right. No person has checked them.",
         "",
         "Rows are the first pass, columns the second.",
         "",
@@ -281,7 +282,16 @@ def render(
             for label in LABELS
         ],
     )
-    empty = [label for label in LABELS if first["per_label"][label]["support"] == 0]
+    support = {label: first["per_label"][label]["support"] for label in LABELS}
+    given = [label for label in LABELS if support[label]]
+    rarest = min(given, key=lambda label: support[label])
+    if support[rarest] < FEW:
+        lines += [
+            f"`{rarest}` has only {support[rarest]} of the {releases} releases, so its F1 is "
+            "rough, and macro F1 counts it as much as the others.",
+            "",
+        ]
+    empty = [label for label in LABELS if support[label] == 0]
     if empty:
         names = ", ".join(f"`{label}`" for label in empty)
         lines += [f"No release here has {names}. Each counts as F1 = 0 in macro F1.", ""]
