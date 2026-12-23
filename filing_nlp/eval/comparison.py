@@ -9,8 +9,7 @@ from filing_nlp.eval.metrics import Interval
 
 NOT_APPLICABLE = "not applicable"
 GROUPS = {"all_companies": "All companies", "unseen_companies": "Unseen companies"}
-# The LLM baseline needs a key before it can have recordings to replay.
-PENDING = {"llm": "pending key"}
+PENDING = "pending"
 
 _SPLIT_NOTES = {
     "train": "The models learned from these filings, so the scores are far too good.",
@@ -48,7 +47,7 @@ def _scores(reports: Mapping[str, Mapping[str, Any] | None], group: str) -> list
     rows = []
     for name, report in reports.items():
         if report is None:
-            rows.append([name, PENDING.get(name, "pending"), *["-"] * (len(header) - 2)])
+            rows.append([name, PENDING, *["-"] * (len(header) - 2)])
             continue
         scores = report[group]
         error = scores["calibration_error"]
@@ -97,8 +96,12 @@ def render(
     reports: Mapping[str, Mapping[str, Any] | None],
     differences: Mapping[str, Sequence[Mapping[str, Any]]],
     test_runs: Mapping[str, tuple[int, int]] | None,
+    notes: Mapping[str, str] | None = None,
 ) -> str:
-    """`reports` holds every model asked for, None for one without predictions."""
+    """`reports` holds every model asked for, None for one without predictions.
+
+    `notes` says for some models how they were run, in Markdown.
+    """
     scored = {name: report for name, report in reports.items() if report is not None}
     first = next(iter(scored.values()))
     split, limit, sample = first["split"], first["limit"], first["sample"]
@@ -151,6 +154,9 @@ def render(
         if empty:
             names = ", ".join(f"`{key}`" for key in empty)
             lines += [f"No filing here has {names}. Each counts as F1 = 0 in macro F1.", ""]
+
+    for name, text in (notes or {}).items():
+        lines += [f"## How `{name}` was run", "", text.strip(), ""]
 
     samples = first["bootstrap"]["samples"]
     lines += [

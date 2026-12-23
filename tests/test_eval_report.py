@@ -143,7 +143,7 @@ def test_a_missing_model_is_pending(
     (preds / "ft.parquet").unlink()
     assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,llm,ft") == 0
     lines = (tmp_path / "r" / "comparison.md").read_text().splitlines()
-    assert [line for line in lines if line.startswith("| llm | pending key |")]
+    assert [line for line in lines if line.startswith("| llm | pending |")]
     assert [line for line in lines if line.startswith("| ft | pending |")]
     assert not (tmp_path / "r" / "eval-ft.json").exists()
     assert "ft.parquet" in capsys.readouterr().err
@@ -519,3 +519,27 @@ def test_the_sample_needs_a_listed_model_with_answers(
     (preds / "llm.parquet").unlink()
     assert _eval(corpus_path, preds, tmp_path / "r", "tfidf,ft,llm", "--sample-from", "llm") == 1
     assert not (tmp_path / "r").exists()
+
+
+# --- how a model was run --------------------------------------------------------------------
+
+
+def test_the_page_says_how_a_model_was_run(corpus_path: Path, preds: Path, tmp_path: Path) -> None:
+    out = tmp_path / "r"
+    out.mkdir()
+    (out / "about-llm.md").write_text("Version `llm-1`, asked through a command-line client.\n")
+    assert _eval(corpus_path, preds, out, "llm,ft") == 0
+    page = (out / "comparison.md").read_text(encoding="utf-8")
+    assert "## How `llm` was run\n\nVersion `llm-1`, asked through" in page
+    assert "How `ft` was run" not in page
+
+
+def test_notes_on_another_version_are_left_out(
+    corpus_path: Path, preds: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "r"
+    out.mkdir()
+    (out / "about-llm.md").write_text("Version `llm-0`, asked in another way.\n")
+    assert _eval(corpus_path, preds, out, "llm") == 0
+    assert "asked in another way" not in (out / "comparison.md").read_text(encoding="utf-8")
+    assert "is not about llm-1" in capsys.readouterr().err

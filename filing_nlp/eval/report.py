@@ -169,6 +169,25 @@ def differences(candidates: list[Candidate], seed: int) -> dict[str, list[dict[s
     return found
 
 
+def read_notes(folder: Path, candidates: list[Candidate]) -> dict[str, str]:
+    """What `about-<name>.md` in the reports folder says about how a model was run.
+
+    The text has to name the model version it is about. Notes on another version are left out,
+    so a page never describes a run that isn't the one it scores.
+    """
+    notes = {}
+    for candidate in candidates:
+        path = folder / f"about-{candidate.name}.md"
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if candidate.version in text:
+            notes[candidate.name] = text
+        else:
+            print(f"{path} is not about {candidate.version}, so it is left out", file=sys.stderr)
+    return notes
+
+
 def _evaluate(args: argparse.Namespace) -> int:
     corpus = schemas.read_corpus(args.corpus)
     sample_from: str | None = args.sample_from
@@ -202,6 +221,8 @@ def _evaluate(args: argparse.Namespace) -> int:
         sample=sample,
     )
     candidates = [candidate.only(slice(run.limit)) for candidate in whole]
+    out = Path(args.out)
+    notes = read_notes(out, candidates)
     if run.counts_as_test:
         ledger.record(
             [(candidate.name, candidate.version) for candidate in candidates],
@@ -214,8 +235,8 @@ def _evaluate(args: argparse.Namespace) -> int:
         {name: reports.get(name) for name in args.models},
         differences(candidates, run.seed),
         {name: ledger.runs(name) for name in reports} if run.counts_as_test else None,
+        notes,
     )
-    out = Path(args.out)
     for name, report in reports.items():
         write_json(report, out / f"eval-{name}{run.suffix}.json")
     write_text(comparison, out / f"comparison{run.suffix}.md")
