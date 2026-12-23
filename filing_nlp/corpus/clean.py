@@ -210,6 +210,7 @@ def _words(text: str) -> set[str]:
 
 
 _TITLE_WORDS = [_words(title) for title in [*_TITLES, *_ORDINARY_TITLES]]
+_ANY_TITLE_WORD = frozenset().union(*_TITLE_WORDS)
 
 
 def _drop_titles(text: str) -> str:
@@ -256,6 +257,12 @@ def _title_at_start(text: str) -> int:
     return 0
 
 
+def _end_of_a_title(text: str) -> bool:
+    """What is left when a title goes on after the part that is known, such as "Officers."."""
+    words = _words(text)
+    return 0 < len(words) <= 2 and len(text) < 60 and words <= _ANY_TITLE_WORD
+
+
 def _like_a_title(text: str) -> bool:
     """Filers shorten and reword titles. Most words of a short line come from one title."""
     words = _words(text)
@@ -267,8 +274,8 @@ def _like_a_title(text: str) -> bool:
 # --- parts of a filing ----------------------------------------------------------------------
 
 _COVER = re.compile(
-    r"17 CFR|commission file|employer identification|indicate by check\s?mark"
-    r"|^\W*FORM\s+8\s*-\s*K(?:\s*/\s*A)?\W*$|^\W*emerging growth company\W*$",
+    r"(17 CFR)|(commission file\b)|(employer identification)|(indicate by check\s?mark)"
+    r"|^\W*(FORM\s+8\s*-\s*K)(?:\s*/\s*A)?\W*$|^\W*(emerging growth company)\W*$",
     re.IGNORECASE,
 )
 _NOTE = re.compile(r"(?:introductory|explanatory)\s+note\b", re.IGNORECASE)
@@ -281,9 +288,10 @@ _SIGNED = re.compile(
 )
 _SIGNATURE = re.compile(r"s\s?i\s?g\s?n\s?a\s?t\s?u\s?r\s?e(?:\s?s|\(s\))?\W*", re.IGNORECASE)
 _HAND = re.compile(r"/\s*s\s*/", re.IGNORECASE)
-# Items 5.02 and 9.01 number their paragraphs like this.
-_LETTERS = re.compile(r"^\W*\([a-f]\)(?:\W*(?:(?:and|or)\W*)?\([a-f]\))*[\s.,:–—-]*")
+# Items 5.02 and 9.01 number their paragraphs like this, some with the item's number in front.
+_LETTERS = re.compile(rf"^\W*(?:{_ONE}\s?\()?[a-f]\)(?:\W*(?:(?:and|or)\W*)?\([a-f]\))*[\s.,:–—-]*")
 _PAGE_NUMBER = re.compile(r"\W*\d{1,3}\W*")
+_CONTENTS = re.compile(r"\W*(?:table\s+of\s+contents|signatures?\W*\d{1,3})\W*", re.IGNORECASE)
 
 
 # What is left of a heading whose first part was somewhere else, such as "and 7.01".
@@ -347,8 +355,10 @@ def _split_glued_headings(line: str) -> list[str]:
 
 def _drop_cover(lines: list[str]) -> list[str]:
     first = next((n for n, line in enumerate(lines) if _heading(line)), None)
-    cover = [n for n, line in enumerate(lines[:first]) if _COVER.search(line)]
-    if not cover:
+    found = [(n, m.lastindex) for n, line in enumerate(lines[:first]) if (m := _COVER.search(line))]
+    cover = [n for n, _ in found]
+    # Without a heading after it, one such line can be part of an ordinary text.
+    if not cover or (first is None and len({kind for _, kind in found}) < 2):
         return lines
     start = cover[-1] + 1 if first is None else first
     note = next((n for n in range(cover[-1] + 1, start) if _NOTE.match(lines[n])), start)
@@ -406,6 +416,8 @@ def _drop_headings(lines: list[str]) -> list[str]:
     return kept
 
 
+# What some call "Other Events". Only after an item's number, where it can't be anything else.
+_OTHER = re.compile(r"other\s+(?:event|information|items?|matters?)\W*", re.IGNORECASE)
 _SECTION_LINES = frozenset(_squeeze(title)[0] for title in _SECTION_TITLES)
 
 
@@ -426,7 +438,9 @@ def _after_title(line: str) -> str:
         line, changed = line[end:], True
     sentence = re.match(r".*?[.](?=\s|$)", line)
     first = sentence.group() if sentence else line
-    return line[len(first) :].strip() if _like_a_title(first) else line
+    if _like_a_title(first) or _end_of_a_title(first) or _OTHER.fullmatch(first):
+        return line[len(first) :].strip()
+    return line
 
 
 # --- mentions in sentences ------------------------------------------------------------------
@@ -443,6 +457,14 @@ _PHRASE = re.compile(
     rf"(?:\s+(?:of|on|to|in)\s+(?:(?:this|the|its|our|such)\s+)?(?:{_REPORT}))?",
     re.IGNORECASE,
 )
+# The regulation that item 7.01 is named after. Most filings that mention it have that item.
+_REGULATION = r"\b(?:Regulation\s+Fair\s+Disclosure|Reg(?:ulation|\.)?\s?F\.?\s?D)\b"
+_regulation = re.compile(_REGULATION, re.IGNORECASE)
+_REGULATION_PHRASE = re.compile(
+    r"(?:\b(?:pursuant\s+to|under|in|by|of|to|with|the|SEC(?:['’]s)?)\s+){0,8}"
+    rf"{_REGULATION}(?:\s?\(\W{{0,3}}{_REGULATION}\W{{0,3}}\))?",
+    re.IGNORECASE,
+)
 _ABOUT_THE_REPORT = re.compile(
     r"\W*(?:(?:in\s+accordance\s+with|pursuant\s+to)\s+general\s+instruction[^,]*,\s*)?"
     r"(?:(?:the|this|such|all|any)\s+)?(?:(?:foregoing|above|following)\s+)?"
@@ -456,7 +478,7 @@ _REFERENCE = re.compile(
 )
 _SENTENCE_END = re.compile(r"[.!?][”\"’)]*\s+(?=[“\"(]?[A-Z])")
 _ABBREVIATION = re.compile(
-    r"\b(?:U\.S|Inc|Corp|Co|Ltd|No|Nos|Mr|Mrs|Ms|Dr|Jr|Sr|St|vs|L\.P|N\.A|[A-Z])\.$"
+    r"\b(?:U\.S|Inc|Corp|Co|Ltd|No|Nos|Mr|Mrs|Ms|Dr|Jr|Sr|St|vs|Reg|L\.P|N\.A|[A-Z])\.$"
 )
 
 
@@ -470,15 +492,16 @@ def _sentences(line: str) -> list[str]:
 
 
 def _drop_mentions(line: str) -> str:
-    if not _mention.search(line):
+    if not _mention.search(line) and not _regulation.search(line):
         return line
     kept = []
     for sentence in _sentences(line):
-        if _mention.search(sentence):
+        if _mention.search(sentence) or _regulation.search(sentence):
             if _ABOUT_THE_REPORT.match(sentence) and _REFERENCE.search(sentence):
                 continue  # "The information in Item 7.01 shall not be deemed filed" says nothing.
             sentence = _IN_BRACKETS.sub(lambda m: _GAP if _mention.search(m[0]) else m[0], sentence)
             sentence = _PHRASE.sub(_GAP, sentence)
+            sentence = _REGULATION_PHRASE.sub(_GAP, sentence)
         kept.append(sentence)
     return "".join(kept)
 
@@ -490,7 +513,7 @@ def _mend(text: str) -> str:
     text = re.sub(rf"[(\[“\"]{loose}[)\]”\"]", _GAP, text)
     text = re.sub(rf"(?m)^{loose}", "", text)
     text = re.sub(
-        rf"([.,;:]) ?{_GAP}[ {_GAP}]*([.,;:]?)",
+        rf"([.,;:]) ?{_GAP}[ {_GAP}]*(?:([.,;:]) ?)?",
         lambda m: ". " if m[2] == "." else m[1] + " ",
         text,
     )
@@ -504,14 +527,18 @@ def clean_text(text: str) -> str:
         part
         for line in _join_split_headings(_tidy_lines(text).split("\n"))
         for part in _split_glued_headings(line)
-        if part
+        if part and not _CONTENTS.fullmatch(part)
     ]
     lines = _drop_headings(_drop_end(_drop_cover(lines)))
-    lines = [_LETTERS.sub("", line) for line in lines if not _PAGE_NUMBER.fullmatch(line)]
+    lines = [
+        _LETTERS.sub("", line)
+        for line in lines
+        if not _PAGE_NUMBER.fullmatch(line) and not _SIGNATURE.fullmatch(line)
+    ]
     whole = _drop_titles("\n".join(lines))
     whole = "\n".join(_drop_mentions(line) for line in whole.split("\n"))
     # A mention can run over the end of a line, so what is left is searched as a whole as well.
-    whole = _mention.sub(_GAP, whole)
+    whole = _regulation.sub(_GAP, _mention.sub(_GAP, whole))
     lines = [line.strip() for line in _mend(whole).split("\n")]
     return "\n".join(line for line in lines if any(char.isalnum() for char in line))
 
