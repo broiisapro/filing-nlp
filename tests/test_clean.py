@@ -270,6 +270,51 @@ def test_offline_client_and_folder_agree() -> None:
     assert len(ALL) == 50
 
 
+# --- found in the full corpus ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        # The end of a title on a line of its own.
+        "Item 5.02\nDeparture of Directors or Principal Officers; Election of Directors; "
+        "Appointment of Principal\nOfficers.",
+        "Item 2.03.\nCreation of a Direct Financial Obligation or an Obligation under an "
+        "Off-Balance Sheet\nAgreement of a Registrant.",
+        # The end of a title in other words.
+        "Item 2.03 Creation of a Direct Financial Obligation or an Obligation Under an "
+        "Off-Balance Sheet Arrangement of the Registrant.",
+        # A table of contents.
+        "TABLE OF CONTENTS\nITEM 5.07. SUBMISSION OF MATTERS TO A VOTE OF SECURITY HOLDERS. 3\n"
+        "SIGNATURES 5\nTable of Contents\n"
+        "ITEM 5.07. SUBMISSION OF MATTERS TO A VOTE OF SECURITY HOLDERS.",
+    ],
+)
+@pytest.mark.parametrize("between", ["\n", " "])
+def test_nothing_of_a_heading_is_left(heading: str, between: str) -> None:
+    assert clean_text(f"{heading}{between}On May 1, we met.") == "On May 1, we met."
+
+
+def test_a_paragraph_letter_without_its_first_bracket_goes() -> None:
+    assert clean_text("Item 5.02 Departure of Directors\nb) On May 3, he left.") == (
+        "On May 3, he left."
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Merger Agreement",
+        "Equity Distribution Agreement",
+        "Name Change",
+        "Appointment of Chief Financial Officer",
+    ],
+)
+def test_headings_in_the_words_of_the_company_stay(line: str) -> None:
+    text = f"Item 1.01 Entry into a Material Definitive Agreement\n{line}\nOn May 1, we met."
+    assert clean_text(text) == f"{line}\nOn May 1, we met."
+
+
 # --- time -----------------------------------------------------------------------------------
 
 LONG = 200_000

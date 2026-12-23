@@ -210,6 +210,7 @@ def _words(text: str) -> set[str]:
 
 
 _TITLE_WORDS = [_words(title) for title in [*_TITLES, *_ORDINARY_TITLES]]
+_ANY_TITLE_WORD = frozenset().union(*_TITLE_WORDS)
 
 
 def _drop_titles(text: str) -> str:
@@ -256,6 +257,12 @@ def _title_at_start(text: str) -> int:
     return 0
 
 
+def _end_of_a_title(text: str) -> bool:
+    """What is left when a title goes on after the part that is known, such as "Officers."."""
+    words = _words(text)
+    return 0 < len(words) <= 2 and len(text) < 60 and words <= _ANY_TITLE_WORD
+
+
 def _like_a_title(text: str) -> bool:
     """Filers shorten and reword titles. Most words of a short line come from one title."""
     words = _words(text)
@@ -282,8 +289,9 @@ _SIGNED = re.compile(
 _SIGNATURE = re.compile(r"s\s?i\s?g\s?n\s?a\s?t\s?u\s?r\s?e(?:\s?s|\(s\))?\W*", re.IGNORECASE)
 _HAND = re.compile(r"/\s*s\s*/", re.IGNORECASE)
 # Items 5.02 and 9.01 number their paragraphs like this.
-_LETTERS = re.compile(r"^\W*\([a-f]\)(?:\W*(?:(?:and|or)\W*)?\([a-f]\))*[\s.,:–—-]*")
+_LETTERS = re.compile(r"^\W*[a-f]\)(?:\W*(?:(?:and|or)\W*)?\([a-f]\))*[\s.,:–—-]*")
 _PAGE_NUMBER = re.compile(r"\W*\d{1,3}\W*")
+_CONTENTS = re.compile(r"\W*(?:table\s+of\s+contents|signatures?\W*\d{1,3})\W*", re.IGNORECASE)
 
 
 # What is left of a heading whose first part was somewhere else, such as "and 7.01".
@@ -426,7 +434,9 @@ def _after_title(line: str) -> str:
         line, changed = line[end:], True
     sentence = re.match(r".*?[.](?=\s|$)", line)
     first = sentence.group() if sentence else line
-    return line[len(first) :].strip() if _like_a_title(first) else line
+    if _like_a_title(first) or _end_of_a_title(first):
+        return line[len(first) :].strip()
+    return line
 
 
 # --- mentions in sentences ------------------------------------------------------------------
@@ -504,7 +514,7 @@ def clean_text(text: str) -> str:
         part
         for line in _join_split_headings(_tidy_lines(text).split("\n"))
         for part in _split_glued_headings(line)
-        if part
+        if part and not _CONTENTS.fullmatch(part)
     ]
     lines = _drop_headings(_drop_end(_drop_cover(lines)))
     lines = [_LETTERS.sub("", line) for line in lines if not _PAGE_NUMBER.fullmatch(line)]
