@@ -68,9 +68,9 @@ def write_list(path: Path, numbers: list[int], texts: dict[int, str] | None = No
 
 @pytest.fixture(autouse=True)
 def listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "listed.sample.json"
+    path = tmp_path / "listed.json"
     write_list(path, LISTED)
-    monkeypatch.setattr(silver, "GOLD_PATH", path)
+    monkeypatch.setattr(silver, "LIST_PATH", path)
     return path
 
 

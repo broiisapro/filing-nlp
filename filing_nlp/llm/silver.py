@@ -1,11 +1,11 @@
 """`filing-nlp predict-llm --task guidance`: silver labels for the guidance task.
 
 `--split train` labels up to 3,000 press releases to train on. They come from before 2024:
-the later ones are what the hand-labelled set is drawn from, and a model must not be trained
-on what it is scored on. `--limit N` asks for that many instead.
+the later ones are what the listed test releases are drawn from, and a model must not be
+trained on what it is scored on. `--limit N` asks for that many instead.
 
-`--split test`, the command's default, labels the releases of the hand-labelled set, listed
-by `label-tool`, to compare these labels with a person's. Their answers are kept apart.
+`--split test`, the command's default, labels the listed test releases, to compare these
+labels with the ones the models are scored by. Their answers are kept apart.
 
 Modes, recordings and `--max-calls` work as for the 8-K task, with one difference: answers
 are not taken from the command in `LLM_COMMAND`. Training on a model's answers needs a
@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from filing_nlp.cli import CORPUS
 from filing_nlp.corpus.guidance import GUIDANCE_NAME, read_releases
 from filing_nlp.interfaces import Message
+from filing_nlp.labeling.release_list import LIST_NAME
 from filing_nlp.llm.provider import COMMAND_VAR, MockProvider
 from filing_nlp.llm.recordings import Recordings
 from filing_nlp.models.llm_zero_shot import (
@@ -46,16 +47,16 @@ from filing_nlp.models.llm_zero_shot import (
 LABELS = ("raised", "lowered", "maintained", "initiated", "none")
 MODEL_NAME = "llm-silver"
 SAMPLE = 3000
-# Releases from this year on are what the hand-labelled set may be drawn from.
-GOLD_FROM_YEAR = 2024
+# Releases from this year on are what the listed test releases may be drawn from.
+LISTED_FROM_YEAR = 2024
 PROMPT_PATH = Path(__file__).resolve().parents[2] / "configs" / "prompts" / "guidance.yaml"
 # Where each split's answers are kept, so that the two never mix.
 FOLDERS = {
     "train": Path("recordings") / "guidance",
-    "test": Path("recordings") / "guidance-gold",
+    "test": Path("recordings") / "guidance-test-releases",
 }
-# The list of hand-labelled releases, written by `label-tool`.
-GOLD_PATH = Path("data") / "labels" / "guidance_gold.sample.json"
+# The list of those releases, written by `label-tool`.
+LIST_PATH = Path("data") / "labels" / LIST_NAME
 MOCK_REPLY = '{"label": "none"}'
 
 _PIECE = re.compile(r"\w{1,8}|[^\w\s]")
@@ -179,11 +180,11 @@ def parse_label(text: str) -> str | None:
 def silver_sample(releases: pl.DataFrame, size: int, seed: int) -> pl.DataFrame:
     """`size` releases to train on, spread over the splits, the companies and the years.
 
-    None of them could be drawn for the hand-labelled set: a release is left out if it is in
-    the test split or from `GOLD_FROM_YEAR` or later, whichever says so.
+    None of them could be drawn for the list of test releases: a release is left out if it is
+    in the test split or from `LISTED_FROM_YEAR` or later, whichever says so.
     """
     usable = releases.filter(
-        (pl.col("split") != "test") & (pl.col("acceptance_ts").dt.year() < GOLD_FROM_YEAR)
+        (pl.col("split") != "test") & (pl.col("acceptance_ts").dt.year() < LISTED_FROM_YEAR)
     ).sort("split", "cik", "acceptance_ts", "accession")
     if size >= usable.height:
         return usable
@@ -197,20 +198,20 @@ class _Listed(BaseModel):
     accession: str
 
 
-class _Gold(BaseModel):
+class _List(BaseModel):
     releases: list[_Listed]
 
 
-def gold_releases(releases: pl.DataFrame, path: Path) -> pl.DataFrame:
-    """The releases of the hand-labelled set, in the order they are listed."""
+def listed_releases(releases: pl.DataFrame, path: Path) -> pl.DataFrame:
+    """The listed test releases, in the order they are listed."""
     if not path.exists():
         raise Stop(
-            f"there is no list of hand-labelled releases at {path}: `filing-nlp label-tool` "
+            f"there is no list of test releases at {path}: `filing-nlp label-tool` "
             "writes it. For labels to train on, pass --split train"
         )
     try:
         wanted = [
-            listed.accession for listed in _Gold.model_validate_json(path.read_bytes()).releases
+            listed.accession for listed in _List.model_validate_json(path.read_bytes()).releases
         ]
     except ValidationError as error:
         raise Stop(f"{path} is not a list of releases: {error}") from None
@@ -227,11 +228,11 @@ def _chosen(args: argparse.Namespace, path: Path) -> pl.DataFrame:
     releases = read_releases(path)
     if args.split == "test":
         if args.limit is not None:
-            raise Stop("--limit is for --split train: every hand-labelled release needs an answer")
-        return gold_releases(releases, GOLD_PATH)
+            raise Stop("--limit is for --split train: every listed release needs an answer")
+        return listed_releases(releases, LIST_PATH)
     sample = silver_sample(releases, args.limit or SAMPLE, args.seed or 0)
     if sample.is_empty():
-        raise Stop(f"no releases from before {GOLD_FROM_YEAR} in {path}")
+        raise Stop(f"no releases from before {LISTED_FROM_YEAR} in {path}")
     return sample
 
 

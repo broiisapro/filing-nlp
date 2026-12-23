@@ -1,6 +1,7 @@
 # The prompt for the silver labels of the guidance task. Changing anything here makes
 # recorded answers unusable: they are replayed only under the prompt that got them.
-# Try changes on releases from before 2024 only, never on ones that could be labelled by hand.
+# Try changes on releases from before 2024 only, never on ones that could be on the list of test
+# releases.
 
 # A long release keeps its start and the passages about the outlook. Length is counted in
 # words and punctuation marks, with a long word counted once per 8 letters.
