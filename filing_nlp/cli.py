@@ -104,7 +104,10 @@ def _eval(parser: argparse.ArgumentParser) -> None:
     )
     _out(parser, "reports")
     _task(parser)
-    parser.add_argument("--gold", help="hand-labelled answers, for the guidance task")
+    parser.add_argument(
+        "--labels",
+        help="labels of the listed test releases, for the guidance task (default: the committed ones)",
+    )
     _mode(parser)
 
 
