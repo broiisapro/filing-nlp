@@ -14,7 +14,8 @@ tail_tokens: 128
 precision: bfloat16
 batch_size: 8
 epochs: 3
-learning_rate: 5.0e-5
+# The best of 2e-5, 5e-5 and 1e-4 on validation: benchmarks/real-run.md.
+learning_rate: 1.0e-4
 weight_decay: 0.01
 warmup_fraction: 0.1
 max_grad_norm: 1.0
