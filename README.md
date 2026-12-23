@@ -126,7 +126,10 @@ Limits of both: neither was measured on an x86 processor, where int8 answers can
 - The companies are large ones listed when the data was collected, so many that shrank, merged or closed are missing.
 - Only the main document of a filing is read, not its exhibits.
 - The LLM baseline was asked once per filing, with no examples and no tuning of its prompt on the test split. Another prompt or run may score differently.
-- Each encoder setting was trained once, so small differences between settings mean little.
+- The encoder's settings were compared on one run each, so small differences between them mean little.
+<!-- from-reports:retraining d493354352f4 0360528877eb -->
+- Retraining does not reproduce the published model exactly: a repeat of the same training on the same Mac gave 0.849 macro-F1 on validation, and the published model has 0.856.
+<!-- /from-reports -->
 
 ## Model card
 

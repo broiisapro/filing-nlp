@@ -135,6 +135,8 @@ Training writes to `<out>.partial` and renames it when finished. It will not rep
 
 ## Known limits
 
+- Retraining does not give the published model again. A second run of `train --config configs/train.yaml` on the same Mac and the same corpus file, at commit `8f7993e` on 2026-12-23, reached a validation macro-F1 of 0.8486. The [run that made the published model](../benchmarks/real-run.md) reached 0.8559. The published scores belong to `ft-1f059078fd2e` alone.
+
 - The recorded answers cover the test split only. They fit one prompt, so any change to `events.yaml` or `labels.yaml` that alters it makes them unusable.
 - The figure from `cost` is an estimate: what the tokens of the saved answers would cost at the price in `configs/pricing.yaml`, checked on 2026-12-22. It leaves out retries and failed calls, and is not a record of money paid.
 - The TF-IDF model is not saved, and `eval` trains it again each time. `eval --models tfidf,tfidf-first-200` also trains it on only the first 200 characters of each filing, as a check for leaked labels.
