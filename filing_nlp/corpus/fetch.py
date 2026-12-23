@@ -9,7 +9,6 @@ import argparse
 import json
 import sys
 import time
-from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -41,10 +40,15 @@ def _universe_to_keep(out: Path, companies: list[Company], limited: bool) -> lis
     return companies
 
 
-def read_unavailable(folder: Path, name: str = UNAVAILABLE_NAME) -> set[str]:
-    """Filings whose document SEC doesn't have."""
-    path = folder / name
+def read_unavailable(folder: Path, *, releases: bool = False) -> set[str]:
+    """Filings whose document, or press release, SEC doesn't have."""
+    path = folder / (UNAVAILABLE_RELEASES_NAME if releases else UNAVAILABLE_NAME)
     return set(json.loads(path.read_text())) if path.is_file() else set()
+
+
+def _get_release(sec: SecClient, filing: Filing) -> None:
+    with suppress(NoRelease):  # The build reads the same page and counts the reason.
+        release(sec, filing)
 
 
 def fetch(
@@ -55,61 +59,30 @@ def fetch(
     *,
     keep_notes: bool = True,
     limited: bool = False,
+    releases: bool = False,
 ) -> int:
     """Download what is missing. Returns 0 only if everything the corpus needs is there."""
-
-    def wanted() -> list[Filing]:
-        return [f for f, reason in list_filings(sec, companies, rules) if reason is None]
-
-    if keep_notes:
-        # First, so that a build after a stopped download misses files instead of companies.
-        write_universe(_universe_to_keep(out, companies, limited), out / UNIVERSE_NAME)
-    notes = out / UNAVAILABLE_NAME if keep_notes else None
-    return _download(wanted, sec.document, notes, len(companies))
-
-
-def fetch_releases(
-    sec: SecClient,
-    out: Path,
-    companies: list[Company],
-    rules: SplitRules,
-    *,
-    keep_notes: bool = True,
-    limited: bool = False,
-) -> int:
-    """The same for press releases, from the same filings that `fetch` lists."""
-
-    def wanted() -> list[Filing]:
-        listed = list_filings(sec, companies, rules)
-        return [f for f, reason in listed if reason is None and reports_results(f)]
-
-    def get(filing: Filing) -> None:
-        with suppress(NoRelease):  # Counted by the build, which reads the same page.
-            release(sec, filing)
-
-    if keep_notes:
-        write_universe(_universe_to_keep(out, companies, limited), out / UNIVERSE_NAME)
-    notes = out / UNAVAILABLE_RELEASES_NAME if keep_notes else None
-    return _download(wanted, get, notes, len(companies))
-
-
-def _download(
-    list_wanted: Callable[[], list[Filing]],
-    get: Callable[[Filing], object],
-    notes: Path | None,
-    companies: int,
-) -> int:
     unavailable: list[str] = []
     failed: list[str] = []
     in_a_row = 0
     start = time.monotonic()
+    if keep_notes:
+        # First, so that a build after a stopped download misses files instead of companies.
+        write_universe(_universe_to_keep(out, companies, limited), out / UNIVERSE_NAME)
     try:
-        print(f"reading the lists of {companies} companies", flush=True)
-        wanted = list_wanted()
+        print(f"reading the lists of {len(companies)} companies", flush=True)
+        wanted = [
+            filing
+            for filing, reason in list_filings(sec, companies, rules)
+            if reason is None and (not releases or reports_results(filing))
+        ]
         print(f"{len(wanted)} documents needed", flush=True)
         for done, filing in enumerate(wanted, start=1):
             try:
-                get(filing)
+                if releases:
+                    _get_release(sec, filing)
+                else:
+                    sec.document(filing)
                 in_a_row = 0
             except SecNotFound:
                 unavailable.append(filing.accession)
@@ -131,9 +104,11 @@ def _download(
     if failed:
         print("some documents failed; run the same line again to get the rest", file=sys.stderr)
         return 1
-    if notes:
-        others = read_unavailable(notes.parent, notes.name) - {f.accession for f in wanted}
-        notes.write_text(json.dumps(sorted(others.union(unavailable)), indent=1) + "\n")
+    if keep_notes:
+        others = read_unavailable(out, releases=releases) - {filing.accession for filing in wanted}
+        notes = json.dumps(sorted(others.union(unavailable)), indent=1)
+        name = UNAVAILABLE_RELEASES_NAME if releases else UNAVAILABLE_NAME
+        (out / name).write_text(notes + "\n")
     present = len(wanted) - len(unavailable)
     print(f"{present} documents are here, {len(unavailable)} not available at SEC")
     return 0
@@ -142,17 +117,17 @@ def _download(
 def run(args: argparse.Namespace) -> int:
     root = Path(args.fixtures if args.offline else args.out)
     universe = root / UNIVERSE_NAME if args.offline else Path(args.universe)
-    download = fetch_releases if getattr(args, "task", "events") == "guidance" else fetch
     try:
         companies = load_universe(universe)[: args.limit]
         with SecClient(root, offline=args.offline) as sec:
-            return download(
+            return fetch(
                 sec,
                 root,
                 companies,
                 load_split_rules(),
                 keep_notes=not args.offline,
                 limited=args.limit is not None,
+                releases=getattr(args, "task", "events") == "guidance",
             )
     except (OSError, SchemaError, SecError, CacheError) as error:
         print(error, file=sys.stderr)

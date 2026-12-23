@@ -1,7 +1,8 @@
 """Press releases of filings that report results, for the guidance task.
 
-The release is exhibit 99.1. EDGAR's index page of a filing lists its files with their types, so
-the exhibit is found there and not by its name. `fetch` and `build-corpus` do the rest.
+The release is exhibit 99.1, or the first exhibit 99 where a company numbers them in its own way.
+EDGAR's index page of a filing lists its files with their types, so the exhibit is found there and
+not by its name. `fetch` and `build-corpus` do the rest.
 """
 
 import re
@@ -18,8 +19,9 @@ from filing_nlp.sec.client import Filing, SecClient, document_url
 GUIDANCE_NAME = "guidance.parquet"
 RESULTS = "2.02"
 
-# About one filer in ten writes only "EX-99".
-_TYPES = (re.compile(r"EX-99\.0?1"), re.compile(r"EX-99"))
+# The best first. About one filing in ten has only "EX-99", and one in a hundred something else.
+_TYPES = (re.compile(r"EX-99\.0?1"), re.compile(r"EX-99"), re.compile(r"EX-99.*"))
+_WRAPPER = re.compile(r"\s*<DOCUMENT>.{0,2000}?<TEXT>|</TEXT>\s*</DOCUMENT>\s*$", re.DOTALL)
 _TEXT = re.compile(r".+\.(?:html?|txt)", re.IGNORECASE)
 # A scanned release has a title at most.
 MIN_LETTERS = 200
@@ -59,10 +61,10 @@ def release_file(page: bytes) -> str:
         raise SchemaError("this is not the index page of a filing")
     exhibits = [name for kind in _TYPES for found, name in files if kind.fullmatch(found)]
     if not exhibits:
-        raise NoRelease("no exhibit 99.1")
+        raise NoRelease("no exhibit 99")
     readable = next((name for name in exhibits if _TEXT.fullmatch(name)), None)
     if readable is None:
-        raise NoRelease("exhibit 99.1 is not a text")
+        raise NoRelease("exhibit 99 is not a text")
     return readable
 
 
@@ -77,7 +79,7 @@ def release(sec: SecClient, filing: Filing) -> tuple[str, bytes]:
 
 
 def release_text(url: str, content: bytes) -> str:
-    text = decode_html(content)
+    text = _WRAPPER.sub("", decode_html(content))
     return tidy_lines(text) if url.lower().endswith(".txt") else html_to_text(text)
 
 

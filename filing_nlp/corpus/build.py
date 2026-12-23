@@ -1,4 +1,7 @@
-"""The `build-corpus` command: from fetched filings to `corpus.parquet`, without the network."""
+"""The `build-corpus` command: from fetched filings to `corpus.parquet`, without the network.
+
+For the guidance task it writes the press releases to `guidance.parquet` instead.
+"""
 
 import argparse
 import sys
@@ -14,6 +17,16 @@ import polars as pl
 from filing_nlp.corpus.clean import clean_html, decode_html
 from filing_nlp.corpus.fetch import UNIVERSE_NAME, read_unavailable
 from filing_nlp.corpus.filings import list_filings
+from filing_nlp.corpus.guidance import (
+    GUIDANCE_NAME,
+    SCHEMA,
+    NoRelease,
+    is_readable,
+    release,
+    release_text,
+    reports_results,
+    write_releases,
+)
 from filing_nlp.corpus.labels import labels_for
 from filing_nlp.corpus.leakage import find_traces
 from filing_nlp.corpus.splits import (
@@ -103,20 +116,21 @@ def build_corpus(documents: Iterable[tuple[Filing, bytes]], rules: SplitRules) -
     return Result(corpus, dropped, leaks)
 
 
+def _by_split(rows: pl.DataFrame) -> str:
+    found = Counter(rows["split"])
+    return "".join(f"{found[split]:>12}" for split in SPLITS)
+
+
 def _print_counts(corpus: pl.DataFrame, dropped: Counter[str]) -> None:
     print("\ndropped")
     for reason, count in dropped.most_common():
         print(f"  {reason:<48}{count:>7}")
 
-    def by_split(rows: pl.DataFrame) -> str:
-        found = Counter(rows["split"])
-        return "".join(f"{found[split]:>12}" for split in SPLITS)
-
     print(f"\n{'':<20}" + "".join(f"{split:>12}" for split in SPLITS))
-    print(f"{'filings':<20}{by_split(corpus)}")
-    print(f"{'unseen companies':<20}{by_split(corpus.filter(pl.col('heldout_company')))}")
+    print(f"{'filings':<20}{_by_split(corpus)}")
+    print(f"{'unseen companies':<20}{_by_split(corpus.filter(pl.col('heldout_company')))}")
     for key in label_keys():
-        print(f"{key:<20}{by_split(corpus.filter(pl.col('labels').list.contains(key)))}")
+        print(f"{key:<20}{_by_split(corpus.filter(pl.col('labels').list.contains(key)))}")
 
 
 def _build(root: Path, out: Path, limit: int | None) -> int:
@@ -148,20 +162,81 @@ def _build(root: Path, out: Path, limit: int | None) -> int:
     return 0
 
 
+def _text_of(page: tuple[str, bytes]) -> str:
+    return release_text(*page)
+
+
+def _build_releases(root: Path, out: Path, limit: int | None) -> int:
+    rules = load_split_rules()
+    companies = load_universe(root / UNIVERSE_NAME)[:limit]
+    unavailable = read_unavailable(root, releases=True)
+    missing: Counter[str] = Counter()
+    rows = []
+    with SecClient(root, offline=True) as sec, ProcessPoolExecutor() as pool:
+        listed = list_filings(sec, companies, rules)
+        wanted = [f for f, reason in listed if reason is None and reports_results(f)]
+        print(f"{len(wanted)} filings report results", flush=True)
+
+        def found() -> Iterator[tuple[Filing, tuple[str, bytes]]]:
+            for filing in wanted:
+                if filing.accession in unavailable:
+                    missing["not available at SEC"] += 1
+                    continue
+                try:
+                    yield filing, release(sec, filing)
+                except NoRelease as reason:
+                    missing[str(reason)] += 1
+
+        for batch in batched(found(), BATCH):
+            filings, pages = zip(*batch, strict=True)
+            texts = pool.map(_text_of, pages, chunksize=5)
+            for filing, (url, _), text in zip(filings, pages, texts, strict=True):
+                if not is_readable(text):
+                    missing["hardly any text in exhibit 99"] += 1
+                    continue
+                rows.append(
+                    {
+                        "accession": filing.accession,
+                        "cik": filing.cik,
+                        "company": filing.company,
+                        "acceptance_ts": filing.accepted,
+                        "url": url,
+                        "text": text,
+                    }
+                )
+    releases, _ = assign_splits(pl.DataFrame(rows, schema=SCHEMA), rules)
+    releases, copies = remove_copies(releases)
+    check_splits(releases, rules)
+
+    print(f"\n{missing.total()} of {len(wanted)} filings had no usable exhibit")
+    for reason, count in missing.most_common():
+        print(f"  {reason:<48}{count:>7}")
+    print(f"{sum(copies.values())} repeat a text from an earlier split")
+    print(f"\n{'':<20}" + "".join(f"{split:>12}" for split in SPLITS))
+    print(f"{'press releases':<20}{_by_split(releases)}")
+    print(f"{'unseen companies':<20}{_by_split(releases.filter(pl.col('heldout_company')))}")
+    path = out / GUIDANCE_NAME
+    write_releases(releases, path)
+    print(f"\n{releases.height} press releases written to {path}\nsha256 {file_sha256(path)}")
+    return 0
+
+
 def run(args: argparse.Namespace) -> int:
     root = Path(args.fixtures if args.offline else args.data)
+    guidance = getattr(args, "task", "events") == "guidance"
+    name = GUIDANCE_NAME if guidance else CORPUS_NAME
     if args.offline and (Path(args.out) / UNIVERSE_NAME).exists():
         print(f"{args.out} holds fetched filings; choose another --out", file=sys.stderr)
         return 2
-    if args.limit is not None and (Path(args.out) / CORPUS_NAME).exists():
+    if args.limit is not None and (Path(args.out) / name).exists():
         print(
-            f"{args.out} already holds a corpus, which a build with --limit would replace; "
+            f"{args.out} already holds {name}, which a build with --limit would replace; "
             "choose another --out",
             file=sys.stderr,
         )
         return 2
     try:
-        return _build(root, Path(args.out), args.limit)
+        return (_build_releases if guidance else _build)(root, Path(args.out), args.limit)
     except (FileNotFoundError, NotInCache) as error:
         print(f"{error}\nrun `filing-nlp fetch` until it finishes, then build", file=sys.stderr)
     except (SchemaError, SecError, CacheError) as error:

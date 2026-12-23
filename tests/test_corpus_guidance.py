@@ -72,6 +72,13 @@ def test_the_exact_number_goes_before_a_plain_99() -> None:
     assert release_file(page(("EX-99", "a.htm"), ("EX-99.1", "b.htm"))) == "b.htm"
 
 
+@pytest.mark.parametrize("kind", ["EX-99..1", "EX-99.", "EX-99.15", "EX-99.Q120 EARNINGS"])
+def test_a_filer_s_own_number_will_do_if_there_is_no_other(kind: str) -> None:
+    """Microsoft, Texas Instruments, Johnson & Johnson and Arista have each filed one of these."""
+    assert release_file(page(("8-K", "a.htm"), (kind, "b.htm"), ("EX-99.2", "c.htm"))) == "b.htm"
+    assert release_file(page((kind, "b.htm"), ("EX-99.1", "c.htm"))) == "c.htm"
+
+
 def test_a_picture_beside_the_text_is_passed_over() -> None:
     assert release_file(page(("EX-99.1", "a.pdf"), ("EX-99.1", "a.htm"))) == "a.htm"
 
@@ -79,10 +86,9 @@ def test_a_picture_beside_the_text_is_passed_over() -> None:
 @pytest.mark.parametrize(
     ("files", "reason"),
     [
-        ([("8-K", "a.htm")], "no exhibit 99.1"),
-        ([("8-K", "a.htm"), ("EX-99.2", "b.htm")], "no exhibit 99.1"),
-        ([("8-K", "a.htm"), ("EX-99.10", "b.htm")], "no exhibit 99.1"),
-        ([("8-K", "a.htm"), ("EX-99.1", "b.pdf")], "exhibit 99.1 is not a text"),
+        ([("8-K", "a.htm")], "no exhibit 99"),
+        ([("8-K", "a.htm"), ("EX-10.1", "b.htm")], "no exhibit 99"),
+        ([("8-K", "a.htm"), ("EX-99.1", "b.pdf")], "exhibit 99 is not a text"),
     ],
 )
 def test_why_there_is_no_release(files: list[tuple[str, str]], reason: str) -> None:
@@ -101,6 +107,13 @@ def test_a_page_that_is_no_index_is_an_error_and_not_a_missing_exhibit() -> None
 def test_html_keeps_rows_of_a_table_on_one_line() -> None:
     html = b"<p>We raise our outlook.</p><table><tr><td>EPS</td><td>$5.10</td></tr></table>"
     assert release_text("a.htm", html) == "We raise our outlook.\nEPS $5.10"
+
+
+def test_the_wrapper_that_edgar_puts_around_a_file_goes() -> None:
+    top = b"<DOCUMENT>\n<TYPE>EX-99.1\n<SEQUENCE>2\n<FILENAME>a.htm\n<DESCRIPTION>EX-99.1\n<TEXT>\n"
+    end = b"\n</TEXT>\n</DOCUMENT>\n"
+    assert release_text("a.htm", top + b"<html><p>Sales rose.</p></html>" + end) == "Sales rose."
+    assert release_text("a.txt", top + b"Sales rose." + end) == "Sales rose."
 
 
 def test_plain_text_keeps_its_lines() -> None:
@@ -133,12 +146,12 @@ def test_fetch_asks_only_for_the_index_and_the_release(
 ) -> None:
     server = FakeSec()
     with server.open(tmp_path) as sec:
-        assert fetch.fetch_releases(sec, tmp_path, COMPANIES, RULES) == 0
+        assert fetch.fetch(sec, tmp_path, COMPANIES, RULES, releases=True) == 0
     asked = [url for url in server.asked if "/Archives/" in url]
     assert len(asked) == len(set(asked)) == 2 * len(with_results)
     server.asked.clear()
     with server.open(tmp_path) as sec:
-        assert fetch.fetch_releases(sec, tmp_path, COMPANIES, RULES) == 0
+        assert fetch.fetch(sec, tmp_path, COMPANIES, RULES, releases=True) == 0
     assert server.asked == []
     assert build.run(arguments(offline=False, data=str(tmp_path), out=str(tmp_path))) == 0
     assert (tmp_path / GUIDANCE_NAME).read_bytes() == built.read_bytes()
@@ -156,15 +169,15 @@ def test_every_reason_is_counted(
     scan = index_url(fourth).rsplit("/", 1)[0] + "/scan.htm"
     server.files[scan] = b"<html><body>Exhibit 99.1<img src='a.jpg'></body></html>"
     with server.open(tmp_path) as sec:
-        assert fetch.fetch_releases(sec, tmp_path, COMPANIES, RULES) == 0
+        assert fetch.fetch(sec, tmp_path, COMPANIES, RULES, releases=True) == 0
     capsys.readouterr()
     assert build.run(arguments(offline=False, data=str(tmp_path), out=str(tmp_path))) == 0
     printed = " ".join(capsys.readouterr().out.split())
     for reason in (
         "not available at SEC 1",
-        "no exhibit 99.1 1",
-        "exhibit 99.1 is not a text 1",
-        "hardly any text in exhibit 99.1 1",
+        "no exhibit 99 1",
+        "exhibit 99 is not a text 1",
+        "hardly any text in exhibit 99 1",
         "4 of 10 filings had no usable exhibit",
     ):
         assert reason in printed
@@ -175,7 +188,7 @@ def test_a_killed_fetch_is_not_built(tmp_path: Path, capsys: pytest.CaptureFixtu
     server = FakeSec()
     server.kill_at = 60
     with server.open(tmp_path) as sec, pytest.raises(KeyboardInterrupt):
-        fetch.fetch_releases(sec, tmp_path, COMPANIES, RULES)
+        fetch.fetch(sec, tmp_path, COMPANIES, RULES, releases=True)
     assert build.run(arguments(offline=False, data=str(tmp_path), out=str(tmp_path))) == 1
     assert "fetch" in capsys.readouterr().err
     assert not (tmp_path / GUIDANCE_NAME).exists()
