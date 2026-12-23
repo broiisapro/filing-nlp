@@ -210,3 +210,14 @@ def test_local_time_per_1000_filings_comes_from_the_benchmark(
     printed = capsys.readouterr().out
     assert "25.0 s" in printed
     assert "busy machine" in printed
+
+
+def test_tokens_the_client_adds_are_left_out_of_the_cost(tmp_path: Path) -> None:
+    record(tmp_path / "recordings", [(1600, 20), (1800, 40)])
+
+    assert run(tmp_path, PRICED + "  added_input_tokens: 600\n") == 0
+
+    report = json.loads((tmp_path / "reports" / "cost.json").read_text())
+    assert report["input_tokens_per_filing"] == 1100
+    assert report["usd_per_1000_filings"] == pytest.approx((1100 * 0.10 + 30 * 0.40) / 1000)
+    assert "adds about 600 input tokens" in (tmp_path / "reports" / "cost.md").read_text()
