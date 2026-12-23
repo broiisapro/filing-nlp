@@ -56,7 +56,7 @@ class Interval:
         return self.low > 0 or self.high < 0
 
 
-def _ratio(top: FloatArray, bottom: FloatArray) -> FloatArray:
+def ratio(top: FloatArray, bottom: FloatArray) -> FloatArray:
     return np.divide(top, bottom, out=np.zeros_like(top), where=bottom > 0)
 
 
@@ -88,15 +88,15 @@ def score(truth: BoolArray, predicted: BoolArray, keys: Sequence[str]) -> Scores
     tp = (truth & predicted).sum(axis=0).astype(np.float64)
     fp = (~truth & predicted).sum(axis=0).astype(np.float64)
     fn = (truth & ~predicted).sum(axis=0).astype(np.float64)
-    precision, recall = _ratio(tp, tp + fp), _ratio(tp, tp + fn)
-    f1 = _ratio(2 * tp, 2 * tp + fp + fn)
+    precision, recall = ratio(tp, tp + fp), ratio(tp, tp + fn)
+    f1 = ratio(2 * tp, 2 * tp + fp + fn)
     all_tp, all_fp, all_fn = (np.array([counts.sum()]) for counts in (tp, fp, fn))
     return Scores(
         filings=len(truth),
         macro_f1=float(f1.mean()),
-        micro_f1=float(_ratio(2 * all_tp, 2 * all_tp + all_fp + all_fn)[0]),
-        micro_precision=float(_ratio(all_tp, all_tp + all_fp)[0]),
-        micro_recall=float(_ratio(all_tp, all_tp + all_fn)[0]),
+        micro_f1=float(ratio(2 * all_tp, 2 * all_tp + all_fp + all_fn)[0]),
+        micro_precision=float(ratio(all_tp, all_tp + all_fp)[0]),
+        micro_recall=float(ratio(all_tp, all_tp + all_fn)[0]),
         subset_accuracy=float((truth == predicted).all(axis=1).mean()),
         per_label={
             key: LabelScore(
@@ -152,20 +152,20 @@ def _headline(counts: FloatArray, filings: int) -> dict[str, FloatArray]:
     tp, fp, fn = np.split(counts[:, :-1], 3, axis=1)
     all_tp, all_fp, all_fn = tp.sum(axis=1), fp.sum(axis=1), fn.sum(axis=1)
     return {
-        "macro_f1": _ratio(2 * tp, 2 * tp + fp + fn).mean(axis=1),
-        "micro_f1": _ratio(2 * all_tp, 2 * all_tp + all_fp + all_fn),
+        "macro_f1": ratio(2 * tp, 2 * tp + fp + fn).mean(axis=1),
+        "micro_f1": ratio(2 * all_tp, 2 * all_tp + all_fp + all_fn),
         "subset_accuracy": counts[:, -1] / filings,
     }
 
 
-def _sample_weights(filings: int, samples: int, seed: int) -> FloatArray:
+def sample_weights(filings: int, samples: int, seed: int) -> FloatArray:
     """How often each filing is drawn in each sample."""
     rng = np.random.default_rng(seed)
     draws = (rng.integers(0, filings, size=filings) for _ in range(samples))
     return np.stack([np.bincount(d, minlength=filings) for d in draws]).astype(np.float64)
 
 
-def _interval(value: FloatArray, sampled: FloatArray) -> Interval:
+def interval(value: FloatArray, sampled: FloatArray) -> Interval:
     low, high = np.percentile(sampled, _PERCENTILES)
     return Interval(value=float(value[0]), low=float(low), high=float(high))
 
@@ -178,10 +178,10 @@ def bootstrap_intervals(
 ) -> dict[str, Interval]:
     """Macro F1, micro F1 and subset accuracy with intervals from resampling filings."""
     rows = _per_filing(truth, predicted)
-    weights = _sample_weights(len(rows), samples, seed)
+    weights = sample_weights(len(rows), samples, seed)
     value = _headline(rows.sum(axis=0, keepdims=True), len(rows))
     sampled = _headline(weights @ rows, len(rows))
-    return {name: _interval(value[name], sampled[name]) for name in value}
+    return {name: interval(value[name], sampled[name]) for name in value}
 
 
 def paired_differences(
@@ -194,12 +194,12 @@ def paired_differences(
     """`first` minus `second`, with both models scored on the same filings in every sample."""
     rows_first, rows_second = _per_filing(truth, first), _per_filing(truth, second)
     filings = len(truth)
-    weights = _sample_weights(filings, samples, seed)
+    weights = sample_weights(filings, samples, seed)
     results = {}
     values = [_headline(r.sum(axis=0, keepdims=True), filings) for r in (rows_first, rows_second)]
     sampled = [_headline(weights @ r, filings) for r in (rows_first, rows_second)]
     for name in values[0]:
-        results[name] = _interval(
+        results[name] = interval(
             values[0][name] - values[1][name], sampled[0][name] - sampled[1][name]
         )
     return results

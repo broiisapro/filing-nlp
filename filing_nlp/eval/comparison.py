@@ -17,12 +17,12 @@ _SPLIT_NOTES = {
 }
 
 
-def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+def table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
     lines = ["| " + " | ".join(row) + " |" for row in [header, *rows]]
     return [lines[0], "|" + " --- |" * len(header), *lines[1:], ""]
 
 
-def _with_interval(value: Mapping[str, float]) -> str:
+def with_interval(value: Mapping[str, float]) -> str:
     return f"{value['value']:.3f} ({value['low']:.3f} to {value['high']:.3f})"
 
 
@@ -56,14 +56,14 @@ def _scores(reports: Mapping[str, Mapping[str, Any] | None], group: str) -> list
                 name,
                 f"`{report['model_version']}`",
                 *(
-                    _with_interval(scores[key])
+                    with_interval(scores[key])
                     for key in ("macro_f1", "micro_f1", "subset_accuracy")
                 ),
                 error if error == NOT_APPLICABLE else f"{error['mean']:.3f}",
                 f"{scores['abstained']} of {scores['filings']}",
             ]
         )
-    return _table(header, rows)
+    return table(header, rows)
 
 
 def _gaps(found: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -76,7 +76,7 @@ def _gaps(found: Sequence[Mapping[str, Any]]) -> list[str]:
             interval = f"{_signed(gap.value)} ({_signed(gap.low)} to {_signed(gap.high)})"
             row += [interval, _verdict(model, minus, gap)]
         rows.append(row)
-    return _table(["Difference", "Macro F1", "Reading", "Micro F1", "Reading"], rows)
+    return table(["Difference", "Macro F1", "Reading", "Micro F1", "Reading"], rows)
 
 
 def _per_label(scored: Mapping[str, Mapping[str, Any]], group: str) -> list[str]:
@@ -89,7 +89,7 @@ def _per_label(scored: Mapping[str, Mapping[str, Any]], group: str) -> list[str]
         ]
         for label in schemas.load_labels()
     ]
-    return _table(["Label", "Filings", *(f"F1 {name}" for name in scored)], rows)
+    return table(["Label", "Filings", *(f"F1 {name}" for name in scored)], rows)
 
 
 def render(
