@@ -1,0 +1,151 @@
+model,model_version,rank,accession,label,mistake,kind
+tfidf,tfidf-9213cbd15ebb,1,0000936395-24-000012,item_5_07,added,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,2,0001628280-24-026300,item_5_02,added,company's choice
+tfidf,tfidf-9213cbd15ebb,3,0001193125-25-152676,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,4,0001835632-24-000151,item_5_02,added,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,5,0001104659-24-092595,item_1_01,missed,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,6,0001996810-25-000132,item_2_01,missed,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,7,0001193125-25-067902,item_1_01,added,real mistake
+tfidf,tfidf-9213cbd15ebb,8,0000018230-24-000047,item_5_02,added,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,9,0000050863-25-000070,other,missed,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,10,0001193125-25-005318,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,11,0000927628-24-000034,item_5_02,added,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,12,0001193125-25-312904,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,13,0001039684-24-000004,item_8_01,added,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,14,0000950170-25-060551,item_2_02,added,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,15,0001104659-25-041299,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,16,0001104659-24-032016,item_1_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,17,0001193125-25-289805,item_5_02,added,company's choice
+tfidf,tfidf-9213cbd15ebb,18,0000745732-25-000036,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,19,0001193125-24-265197,item_5_03,missed,real mistake
+tfidf,tfidf-9213cbd15ebb,20,0001104659-25-049284,item_5_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,21,0001193125-25-158202,item_1_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,22,0000006951-24-000017,item_2_01,missed,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,23,0001552781-24-000019,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,24,0001213900-24-092921,item_2_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,25,0001193125-25-161886,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,26,0001104659-24-096370,item_1_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,27,0001193125-25-021882,item_8_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,28,0001193125-25-005318,item_1_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,29,0001193125-24-060014,item_8_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,30,0001104659-24-122119,item_1_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,31,0001137789-25-000145,item_5_02,added,company's choice
+tfidf,tfidf-9213cbd15ebb,32,0001193125-25-017263,item_5_03,missed,real mistake
+tfidf,tfidf-9213cbd15ebb,33,0000354950-24-000177,item_2_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,34,0001193125-25-147547,item_8_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,35,0001193125-24-055985,item_8_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,36,0000950103-25-004156,item_5_02,added,real mistake
+tfidf,tfidf-9213cbd15ebb,37,0001193125-25-144345,item_5_02,added,company's choice
+tfidf,tfidf-9213cbd15ebb,38,0000059478-25-000005,item_7_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,39,0001193125-24-134764,item_8_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,40,0001104659-24-026127,item_2_02,added,company's choice
+tfidf,tfidf-9213cbd15ebb,41,0000950170-25-060551,item_2_01,missed,wrong on EDGAR
+tfidf,tfidf-9213cbd15ebb,42,0001104659-25-050439,item_1_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,43,0001193125-25-158202,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,44,0001104659-25-111473,item_1_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,45,0001140361-25-006525,item_8_01,added,company's choice
+tfidf,tfidf-9213cbd15ebb,46,0001315098-25-000178,item_5_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,47,0001193125-25-157642,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,48,0001193125-25-229405,item_5_02,added,real mistake
+tfidf,tfidf-9213cbd15ebb,49,0001193125-24-144988,item_2_03,added,company's choice
+tfidf,tfidf-9213cbd15ebb,50,0001104659-24-066737,item_1_01,added,company's choice
+ft,ft-1f059078fd2e,1,0001835632-24-000151,other,missed,wrong on EDGAR
+ft,ft-1f059078fd2e,2,0001039684-24-000004,item_8_01,added,wrong on EDGAR
+ft,ft-1f059078fd2e,3,0001104659-24-092595,item_1_01,missed,wrong on EDGAR
+ft,ft-1f059078fd2e,4,0001193125-25-017263,item_5_03,missed,real mistake
+ft,ft-1f059078fd2e,5,0001193125-25-152915,item_8_01,added,company's choice
+ft,ft-1f059078fd2e,6,0001193125-25-027285,other,missed,only a reference
+ft,ft-1f059078fd2e,7,0001108524-24-000014,item_5_02,missed,not read
+ft,ft-1f059078fd2e,8,0000277135-25-000082,other,missed,only a reference
+ft,ft-1f059078fd2e,9,0000050863-25-000070,other,missed,wrong on EDGAR
+ft,ft-1f059078fd2e,10,0000769397-25-000013,other,missed,not read
+ft,ft-1f059078fd2e,11,0001628280-25-024227,item_5_02,missed,not read
+ft,ft-1f059078fd2e,12,0000018230-24-000047,item_2_02,missed,wrong on EDGAR
+ft,ft-1f059078fd2e,13,0000769397-25-000013,item_5_02,missed,not read
+ft,ft-1f059078fd2e,14,0001651308-24-000097,item_8_01,missed,company's choice
+ft,ft-1f059078fd2e,15,0001032208-25-000038,item_8_01,added,company's choice
+ft,ft-1f059078fd2e,16,0001193125-24-155141,item_2_03,missed,two items in one filing
+ft,ft-1f059078fd2e,17,0001090727-25-000067,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,18,0001651308-24-000150,item_8_01,missed,company's choice
+ft,ft-1f059078fd2e,19,0001628280-24-026300,item_5_02,added,company's choice
+ft,ft-1f059078fd2e,20,0000927628-24-000034,item_7_01,missed,wrong on EDGAR
+ft,ft-1f059078fd2e,21,0000713676-24-000009,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,22,0000065984-25-000074,item_2_01,missed,only a reference
+ft,ft-1f059078fd2e,23,0001193125-24-265197,item_5_03,missed,real mistake
+ft,ft-1f059078fd2e,24,0001327567-25-000024,item_5_03,missed,not read
+ft,ft-1f059078fd2e,25,0000065984-24-000018,other,missed,real mistake
+ft,ft-1f059078fd2e,26,0000713676-24-000073,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,27,0001651308-24-000049,item_8_01,missed,company's choice
+ft,ft-1f059078fd2e,28,0001193125-25-025166,item_5_02,missed,not read
+ft,ft-1f059078fd2e,29,0000713676-24-000060,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,30,0000950142-25-001632,item_1_02,missed,not read
+ft,ft-1f059078fd2e,31,0001039684-24-000131,item_8_01,missed,company's choice
+ft,ft-1f059078fd2e,32,0001835632-24-000151,item_5_02,added,wrong on EDGAR
+ft,ft-1f059078fd2e,33,0000713676-25-000128,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,34,0001104659-24-037967,item_2_03,added,company's choice
+ft,ft-1f059078fd2e,35,0001628280-25-001687,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,36,0000950170-24-011944,item_8_01,added,company's choice
+ft,ft-1f059078fd2e,37,0000713676-25-000051,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,38,0000885725-24-000050,item_7_01,missed,not read
+ft,ft-1f059078fd2e,39,0001140361-24-033063,item_8_01,added,company's choice
+ft,ft-1f059078fd2e,40,0001140361-24-007429,item_7_01,missed,two items in one filing
+ft,ft-1f059078fd2e,41,0000003570-25-000086,item_8_01,added,company's choice
+ft,ft-1f059078fd2e,42,0000004962-25-000073,item_8_01,added,company's choice
+ft,ft-1f059078fd2e,43,0001551152-25-000023,item_7_01,added,company's choice
+ft,ft-1f059078fd2e,44,0000713676-24-000039,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,45,0001193125-24-063739,item_8_01,added,company's choice
+ft,ft-1f059078fd2e,46,0001193125-25-113881,item_7_01,added,company's choice
+ft,ft-1f059078fd2e,47,0000004962-25-000073,item_7_01,missed,company's choice
+ft,ft-1f059078fd2e,48,0001413329-25-000002,item_8_01,missed,company's choice
+ft,ft-1f059078fd2e,49,0001193125-25-025166,item_1_02,missed,not read
+ft,ft-1f059078fd2e,50,0001104659-25-111473,item_1_01,added,company's choice
+llm,llm-a2f85104499a,1,0001104659-24-079888,item_8_01,added,company's choice
+llm,llm-a2f85104499a,2,0001065280-24-000127,item_2_03,added,company's choice
+llm,llm-a2f85104499a,3,0001193125-25-134976,item_5_02,added,company's choice
+llm,llm-a2f85104499a,4,0001596532-25-000258,item_8_01,missed,two items in one filing
+llm,llm-a2f85104499a,5,0000003570-25-000004,item_7_01,missed,two items in one filing
+llm,llm-a2f85104499a,6,0001104659-25-063626,item_7_01,missed,company's choice
+llm,llm-a2f85104499a,7,0001858681-24-000005,item_7_01,missed,company's choice
+llm,llm-a2f85104499a,8,0001552781-24-000497,item_2_03,added,company's choice
+llm,llm-a2f85104499a,9,0001140361-25-008247,item_8_01,missed,company's choice
+llm,llm-a2f85104499a,10,0000078003-25-000159,item_2_01,added,company's choice
+llm,llm-a2f85104499a,11,0000833444-25-000021,item_8_01,added,company's choice
+llm,llm-a2f85104499a,12,0001213900-24-113665,item_7_01,missed,company's choice
+llm,llm-a2f85104499a,13,0001140361-24-001613,item_7_01,missed,two items in one filing
+llm,llm-a2f85104499a,14,0001104659-25-011808,item_8_01,missed,only a reference
+llm,llm-a2f85104499a,15,0000950142-24-001538,item_7_01,missed,company's choice
+llm,llm-a2f85104499a,16,0001628280-25-026148,item_7_01,added,company's choice
+llm,llm-a2f85104499a,17,0001193125-25-036755,item_7_01,added,company's choice
+llm,llm-a2f85104499a,18,0001552781-24-000415,item_5_02,added,company's choice
+llm,llm-a2f85104499a,19,0000804328-24-000061,item_2_03,missed,only a reference
+llm,llm-a2f85104499a,20,0001193125-24-228321,item_8_01,added,company's choice
+llm,llm-a2f85104499a,21,0001104659-25-042567,item_2_03,added,company's choice
+llm,llm-a2f85104499a,22,0001594805-25-000054,item_7_01,added,company's choice
+llm,llm-a2f85104499a,23,0001193125-25-224995,item_8_01,missed,company's choice
+llm,llm-a2f85104499a,24,0001193125-25-000200,item_8_01,missed,company's choice
+llm,llm-a2f85104499a,25,0000927653-25-000121,item_2_02,missed,only a reference
+llm,llm-a2f85104499a,26,0000354950-25-000247,item_8_01,missed,two items in one filing
+llm,llm-a2f85104499a,27,0001193125-24-083382,item_2_03,missed,only a reference
+llm,llm-a2f85104499a,28,0000950157-25-000794,item_2_03,added,company's choice
+llm,llm-a2f85104499a,29,0000049826-24-000041,item_2_01,added,company's choice
+llm,llm-a2f85104499a,30,0001868275-25-000112,item_7_01,added,company's choice
+llm,llm-a2f85104499a,31,0001835632-24-000193,item_1_01,added,company's choice
+llm,llm-a2f85104499a,32,0001193125-25-061392,item_2_03,missed,only a reference
+llm,llm-a2f85104499a,33,0000012927-24-000084,item_7_01,missed,two items in one filing
+llm,llm-a2f85104499a,34,0001193125-25-045574,item_8_01,missed,company's choice
+llm,llm-a2f85104499a,35,0001645590-25-000004,item_8_01,added,company's choice
+llm,llm-a2f85104499a,36,0000936395-25-000023,item_7_01,added,company's choice
+llm,llm-a2f85104499a,37,0001104659-25-009249,item_1_02,added,company's choice
+llm,llm-a2f85104499a,38,0001193125-25-158742,item_7_01,missed,two items in one filing
+llm,llm-a2f85104499a,39,0001193125-24-049404,item_7_01,missed,company's choice
+llm,llm-a2f85104499a,40,0001104659-24-025567,item_8_01,missed,company's choice
+llm,llm-a2f85104499a,41,0001783879-24-000222,item_2_02,missed,only a reference
+llm,llm-a2f85104499a,42,0001140361-25-007237,item_1_01,missed,company's choice
+llm,llm-a2f85104499a,43,0001819994-25-000024,item_8_01,missed,company's choice
+llm,llm-a2f85104499a,44,0001032208-24-000013,item_7_01,added,real mistake
+llm,llm-a2f85104499a,45,0001858681-25-000004,item_7_01,missed,two items in one filing
+llm,llm-a2f85104499a,46,0000010795-24-000024,item_7_01,missed,two items in one filing
+llm,llm-a2f85104499a,47,0001090727-25-000028,item_7_01,missed,two items in one filing
+llm,llm-a2f85104499a,48,0001193125-24-057958,item_1_02,added,company's choice
+llm,llm-a2f85104499a,49,0001104659-25-084800,item_7_01,added,company's choice
+llm,llm-a2f85104499a,50,0001552781-24-000243,item_7_01,missed,two items in one filing

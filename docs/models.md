@@ -12,7 +12,7 @@ Three models read the text of an 8-K and say which of the 12 labels in [`configs
 
 All three write the same predictions file: `accession`, `model`, `model_version`, `split`, `abstained` and one `prob_<label>` column per label. The thresholds go beside it, so `preds/ft.parquet` has `preds/ft.thresholds.json`. A label applies when its probability is at or above its threshold, unless the model abstained.
 
-There are no accuracy results here. The full training run on real data has not been done.
+All three have been run on the real corpus. The scores are in the [model comparison](../reports/comparison.md), not here.
 
 ## How it works
 
@@ -30,11 +30,15 @@ The reply must be JSON such as `{"labels": ["item_5_02"]}`. A code fence around 
 
 | Mode | What happens |
 |---|---|
-| `recorded` (default) | Replays saved answers. No key needed |
-| `live` | Calls a chat-completions server and saves each answer as it arrives. Costs money |
-| `mock` | Answers `other` every time. No model is involved |
+| `recorded` (default) | Replays saved answers. No key needed. The answers for the whole test split are in `recordings/events` |
+| `live` | Asks a chat-completions server, or a command-line client, and saves each answer as it arrives. Can cost money |
+| `mock` | Answers `other` every time and prints how many calls and characters a live run would send. No model is involved |
 
-Live requests use temperature 0, ask for JSON and cap the reply at 1,024 tokens. Network errors and HTTP 429, 500, 502, 503 and 504 are retried, four attempts in all. Every attempt counts towards `--max-calls`. A filing the server refuses (400, 413 or 422) is saved as an abstention once the server has then taken another request; after five refusals with no answer between them, a short trial request checks that it still does. A run stops on HTTP 401 to 404, if that trial fails, after five other failures in a row, or if more than half of the first 20 answers cannot be read. It also stops if answers come from two model names. A live run skips filings that already have an answer.
+Requests to a server use temperature 0, ask for JSON and cap the reply at 1,024 tokens. They also carry the fields under `request` in `events.yaml`, which switch the model's reasoning off where the provider allows it. These fields are part of the prompt's hash. Network errors and HTTP 429, 500, 502, 503 and 504 are retried, four attempts in all. Every attempt counts towards `--max-calls`. A filing the server refuses (400, 413 or 422) is saved as an abstention once the server has then taken another request; after five refusals with no answer between them, a short trial request checks that it still does. A run stops on HTTP 401 to 404, if that trial fails, after five other failures in a row, or if more than half of the first 20 answers cannot be read. It also stops if answers come from two model names. A live run skips filings that already have an answer.
+
+With `LLM_COMMAND` set, live answers come from that command instead of a server. `{system}` in it marks where the system prompt goes, and the filing goes in on stdin. One JSON object has to come back, with `is_error`, `result` (the answer), `usage` and `modelUsage`. Only answers from the model in `LLM_MODEL` are accepted. Up to four commands run at a time, each at most 300 seconds, with no retries. The command does not get the `LLM_` settings or any key from your shell. The temperature, the reply cap and the `request` fields do not reach it, so another run may answer differently. The committed answers were made this way: see [how it was run](../reports/about-llm.md).
+
+A command-line client can reach a usage limit. `python -m filing_nlp.llm.resume --max-calls N -- filing-nlp predict-llm ... --mode live` waits until the limit has reset and runs the command again. `N` covers all the runs together. It gives up after eight restarts, or five runs in a row that saved nothing. Any other problem ends it.
 
 A recording folder holds `.jsonl.gz` files. Each answer has its token counts, model name, date and hashes of the prompt and of the request. The filing text is not stored. Replay refuses a folder with answers to another prompt, and an answer whose request text has changed. The newest answer for a filing wins. The made-up replies in `tests/fixtures/llm/events` carry no hashes. A run that uses them prints a warning, and its version starts with `llm-made-up-`.
 
@@ -42,7 +46,21 @@ A recording folder holds `.jsonl.gz` files. Each answer has its token counts, mo
 
 [`finetune.py`](../filing_nlp/models/finetune.py) reads [`train.yaml`](../configs/train.yaml). The base model is ModernBERT-base, pinned to a commit, with a new 12-output layer. It reads 512 tokens: the first 382 of a long filing, the last 128 and two special tokens.
 
-Training uses binary cross-entropy for each label, AdamW, batches of 8, up to 3 epochs, warm-up then linear decay, and bfloat16 autocast. Twice an epoch it tunes thresholds on validation filings and computes macro-F1. It saves the best weights and stops after two checks with no gain. Test filings are not used. It runs on Apple's GPU (MPS) when there is one, and otherwise on the CPU.
+Training uses binary cross-entropy for each label, AdamW, batches of 8, up to 3 epochs, warm-up then linear decay, and bfloat16 autocast. Twice an epoch it tunes thresholds on validation filings and computes macro-F1. It saves the best weights and stops after two checks with no gain. Test filings are not used. The three real runs, and why the learning rate is 1e-4, are in [the real training runs](../benchmarks/real-run.md). It runs on Apple's GPU (MPS) when there is one, and otherwise on the CPU.
+
+### Long filings and ONNX
+
+`predict --long-docs chunk` reads a long filing in windows of 512 tokens that overlap by 128. Each label gets its highest probability in any window. That raises probabilities, so the thresholds are tuned again on the validation filings of `--corpus`.
+
+`export-onnx` writes a copy of a model folder with `model.onnx` in place of the weights. It stops if the export's logits differ from PyTorch's by more than 0.0001. With `--int8` the weights are then stored as 8-bit numbers, and the answers can differ a little. `predict`, `serve` and `bench` open the new folder like any other, on the CPU only.
+
+| Model name in the predictions | What it is |
+|---|---|
+| `ft` | A trained folder |
+| `ft-onnx` | Its ONNX export, with or without `--int8` |
+| `ft-chunk`, `ft-onnx-chunk` | The same with `--long-docs chunk` |
+
+`eval` needs the file to have the model's name, such as `preds/ft-chunk.parquet`.
 
 ## Why
 
@@ -66,21 +84,24 @@ uv run filing-nlp eval --corpus data/fx/corpus.parquet --models tfidf
 # The LLM baseline with a fixed reply, then with made-up recorded replies
 uv run filing-nlp predict-llm --corpus data/fx/corpus.parquet --mode mock --out preds/llm-mock.parquet
 uv run filing-nlp predict-llm --corpus data/fx/corpus.parquet --recordings tests/fixtures/llm/events --out preds/llm.parquet
-# Cost report (made-up replies are ignored, so it has no cost figure)
-uv run filing-nlp cost --corpus data/fx/corpus.parquet --recordings tests/fixtures/llm/events --out artifacts/reports
-# Train and use a tiny encoder on the CPU, through the tests
-uv run pytest -q tests/test_finetune.py tests/test_predict.py
+# The same filings with the recorded answers of a real model
+uv run filing-nlp predict-llm --corpus data/fx/corpus.parquet --out preds/recorded/llm.parquet
+# Cost report from the recorded answers
+uv run filing-nlp cost --corpus data/fx/corpus.parquet --out artifacts/reports
+# Train, export and use a tiny encoder on the CPU, through the tests
+uv run pytest -q tests/test_finetune.py tests/test_predict.py tests/test_chunking.py tests/test_onnx.py
 ```
 
-Three further uses need more than a fresh clone has. `train` needs `data/corpus.parquet` built from SEC downloads, a download of ModernBERT-base and, by the estimate in a [practice run](../benchmarks/practice-run.md), about 1.7 hours on an Apple M5. `predict` needs the model folder that `train` writes. `predict-llm --mode live` needs `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`, a `--max-calls` limit, and costs money. The [README](../README.md) says how to pass settings from a `.env` file.
+Some uses need more than a fresh clone has. `train` needs `data/corpus.parquet` built from SEC downloads and a download of ModernBERT-base; its time and memory are in [the real training runs](../benchmarks/real-run.md). `predict` and `export-onnx` need the model folder that `train` writes. To replay the whole test split, `predict-llm` needs the same `data/corpus.parquet`. `predict-llm --mode live` needs a `--max-calls` limit and either `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`, or `LLM_COMMAND` and `LLM_MODEL`. It can cost money. The [README](../README.md) says how to pass settings from a `.env` file.
 
 ### Options
 
 | Command | Options (default) |
 |---|---|
 | `train` | `--config` (`configs/train.yaml`); `--corpus`, `--out`, `--device`, `--seed` and `--limit` override it. `--limit` applies to each of train and validation |
-| `predict` | `--model`, `--out` (both required); `--corpus` (`data/corpus.parquet`); `--split` `train`, `validation`, `test` or `all` (`test`); `--device`; `--limit`; `--long-docs` (only `head-tail` works) |
-| `predict-llm` | `--out` (required); `--corpus`; `--split` (`test`; no `all`); `--mode` (`recorded`); `--max-calls` (required for `live`); `--recordings` (`recordings/events`); `--limit` takes a sample spread like the split, not its first filings (`--seed` picks another); `--task` (only `events` works) |
+| `predict` | `--model`, `--out` (both required); `--corpus` (`data/corpus.parquet`); `--split` `train`, `validation`, `test` or `all` (`test`); `--device`; `--limit`; `--long-docs` `head-tail` or `chunk` (`head-tail`) |
+| `export-onnx` | `--model`, `--out` (both required); `--int8` |
+| `predict-llm` | `--out` (required); `--corpus`; `--split` (`test`; no `all`); `--mode` (`recorded`); `--max-calls` (required for `live`); `--recordings` (`recordings/events`); `--limit` takes a sample spread like the split, not its first filings (`--seed` picks another); `--task` `events` or `guidance` (`events`) |
 | `cost` | `--corpus`; `--recordings` (`recordings/events`); `--pricing` (`configs/pricing.yaml`); `--out` (`reports`); `--limit` |
 
 ### The model folder
@@ -93,13 +114,13 @@ Three further uses need more than a fresh clone has. `train` needs `data/corpus.
 | `labels.json` | The label keys, in order |
 | `training.json` | Base model and commit, seed, corpus hash, device, time, peak memory, settings, loss history |
 
-Training writes to `<out>.partial` and renames it when finished. It will not replace an existing folder. The model version is `ft-` and the start of the weights' SHA-256. Loading reads local files only and takes weights from safetensors, never pickle.
+Training writes to `<out>.partial` and renames it when finished. It will not replace an existing folder. The model version is `ft-` and the start of the weights' SHA-256. Loading reads local files only and takes weights from safetensors or ONNX files, never pickle. A folder that `export-onnx` writes has `model.onnx` in place of `model.safetensors`, and its version starts with `ft-onnx-`. A guidance model has no `thresholds.json`: see [guidance](guidance.md).
 
 ### Files written by the other commands
 
 - `predict` and `predict-llm` write the predictions file and its thresholds. All thresholds of the LLM baseline are 0.5.
 - `eval` writes `preds/tfidf.parquet`, its thresholds, and reports under `reports/`.
-- `cost` writes `cost.json` and `cost.md`. It averages the token counts of saved answers and applies the price in `pricing.yaml`. Local speed comes from `bench-*.json` files in the `--out` folder.
+- `cost` writes `cost.json` and `cost.md`. It averages the token counts of saved answers and applies the price in `pricing.yaml`. Tokens that a command-line client adds to each request (`added_input_tokens` there) are left out. Local speed comes from `bench-*.json` files in the `--out` folder.
 
 ### Main functions
 
@@ -108,15 +129,16 @@ Training writes to `<out>.partial` and renames it when finished. It will not rep
 | `tfidf.fit(corpus)` | Returns a trained model with `predict(texts)` |
 | `tfidf.run_baseline(corpus, out)` | Trains, predicts every split, writes the files |
 | `finetune.train(config, corpus, corpus_hash, out)` | Trains and writes the model folder |
-| `predict.load_predictor(path, device=None)` | Opens a model folder; `predict(texts)` returns probabilities |
+| `predict.load_predictor(path, device=None, long_docs="head-tail")` | Opens a model folder, ONNX or not; `predict(texts)` returns probabilities |
+| `export_onnx.export(source, out, int8)` | Writes the ONNX copy of a model folder |
 | `llm_zero_shot.parse_answer(text)` | The labels in a reply, or `None` if it cannot be read |
 
 ## Known limits
 
-- No real recorded answers are committed, so `recorded` mode needs `--recordings` or an earlier live run.
-- No price is filled in yet in `configs/pricing.yaml`, so `cost` cannot give one. Its figure would be an estimate from saved answers, without retries or failed calls.
+- The recorded answers cover the test split only. They fit one prompt, so any change to `events.yaml` or `labels.yaml` that alters it makes them unusable.
+- The figure from `cost` is an estimate: what the tokens of the saved answers would cost at the price in `configs/pricing.yaml`, checked on 2026-12-22. It leaves out retries and failed calls, and is not a record of money paid.
 - The TF-IDF model is not saved, and `eval` trains it again each time. `eval --models tfidf,tfidf-first-200` also trains it on only the first 200 characters of each filing, as a check for leaked labels.
-- The encoder never sees the middle of a long filing, and its loss has no class weights for rare labels.
+- Unless `--long-docs chunk` is used, the encoder never sees the middle of a long filing. Neither that way of reading nor an ONNX export has been scored on the test split. Both are compared with the main model [on validation](../reports/variants/comparison-validation.md). The loss has no class weights for rare labels.
 - The same validation filings pick the thresholds and the best weights, so the macro-F1 in `training.json` is likely optimistic.
 - A stopped training run cannot resume. CUDA GPUs are not supported.
-- Chunking of long filings and ONNX export are not available yet.
+- The trained model is not in the repository. An ONNX folder uses the thresholds of the model it came from, also with `--int8`.

@@ -8,6 +8,8 @@ This part scores the models on the same filings, compares them and lists their m
 - `filing-nlp errors` lists each model's most confident mistakes and counts which labels get confused.
 - Every real scoring of the test split is recorded in a file, called the ledger.
 
+The results on the real test split are in the [model comparison](../reports/comparison.md) and in [what the models get wrong](../reports/errors.md). `eval --task guidance` is described with the [guidance task](guidance.md), and `ask-eval` with [search](search.md).
+
 The code is in `filing_nlp/eval` and `filing_nlp/analysis`. Neither command calls the LLM. The only model they train is the TF-IDF baseline.
 
 ## How it works
@@ -46,7 +48,7 @@ Macro F1, micro F1 and all-labels-right get 95% intervals from 1,000 redraws of 
 
 ### Scoring a sample
 
-Every answer of the LLM baseline costs money, so it can be scored on part of a split, with `--sample-from llm`. [Try it](#try-it) has the two commands.
+Live answers of the LLM baseline can cost money, so it can be scored on part of a split, with `--sample-from llm`. The committed answers cover the whole test split and need no sample. [Try it](#try-it) has the two commands.
 
 `predict-llm --limit N` does not take the first N filings. It takes a sample with unseen companies and each label in about the split's proportions, the same one for the same `--seed`. With `--sample-from llm`, every model is scored on those filings. The report files have `sample-<N>` in their names and say what they are. Without the option, a model with filings missing is refused. It cannot be used together with `--limit`, and `errors` does not take it. The intervals cover the chance in drawing a random sample, not a sample picked to favour some kinds of filing.
 
@@ -62,9 +64,15 @@ A run is a practice run when every filing in the split is one of those listed in
 
 `errors` on real test filings refuses a model unless the ledger has a run of its name, version and corpus hash on every filing of the split. A run cut short with `--limit` does not count.
 
+### Notes on a model
+
+If the `--out` folder has an `about-<name>.md`, the comparison page includes it. The file must name the version that is being scored, or it is left out.
+
 ### Error analysis
 
 A mistake is one label of one filing, either added or missed. Confidence is the distance from the threshold, scaled from 0 (at it) to 1 (as far as possible). Each listed mistake shows the company, a link to the filing, the true and predicted labels and the first 300 characters of the cleaned text. For each missed label, the report counts the labels wrongly added to the same filing. A yes-or-no model's mistakes are all equally confident, so its list is a fixed random pick. Abstentions are counted apart and are not mistakes.
+
+`python -m filing_nlp.analysis.sections` compares the labels with the item headings printed in the filings. It counts how many labels have no heading, only a reference to another item, or a section in the part of a long filing that the encoder skips. It needs the downloaded filings, a model folder and predictions.
 
 ## Why
 
@@ -104,11 +112,12 @@ No `ft` predictions exist at this point, so the comparison page shows that model
 | `--limit` | none | score only the first N filings of the split | mistakes to list (50 if not given) |
 | `--sample-from` | none | a model in `--models`: score every model on only the filings it has answers for | not an option |
 | `--seed` | 13 | seed for the redraws | accepted, not used |
-| `--task` | `events` | `guidance` is not available yet | not an option |
-| `--gold`, `--mode`, `--max-calls` | | accepted, not used (`--mode live` still asks for `--max-calls`) | not options |
+| `--task` | `events` | `guidance` scores press releases against labels given by hand | not an option |
+| `--gold` | none | the answers given by hand; needed for `guidance`, not used otherwise | not an option |
+| `--mode`, `--max-calls` | | accepted, not used (`--mode live` still asks for `--max-calls`) | not options |
 | `--device` | | accepted, not used | accepted, not used |
 
-Exit codes are 0 for success, 1 for a failed run and 2 for wrong usage.
+Exit codes are 0 for success, 1 for a failed run and 2 for wrong usage. `eval` also exits 1 when a `-onnx` model and its original are both named and the copy's macro F1 is 1.0 point or more lower.
 
 ### Files
 
@@ -121,8 +130,9 @@ Both commands read the corpus, `preds/<name>.parquet` and `preds/<name>.threshol
 | `eval` | one line per model in `reports/test-evaluations.jsonl`, on real test runs |
 | both | `preds/tfidf.parquet` and its thresholds, when `tfidf` is named |
 | `errors` | `errors-<name>.json` and `errors-<name>.md` |
+| `analysis.sections` | `label-checks.json` |
 
-File names gain `-train` or `-validation`, then `-practice`, then, for `eval`, `-first-N` as they apply.
+File names gain `-train` or `-validation`, then `-practice`, then, for `eval`, `-first-N` or `-sample-N` as they apply.
 
 ### Main functions
 
