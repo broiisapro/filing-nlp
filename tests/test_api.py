@@ -469,3 +469,33 @@ def test_the_data_folder_defaults_to_the_one_fetch_writes() -> None:
     classifier = open_classifier("stub")
 
     assert classifier.data == Path("data")
+
+
+class CountingPredictor(StubPredictor):
+    """Records how many texts it is given at a time, and answers with each text's number."""
+
+    def __init__(self, version: str) -> None:
+        super().__init__()
+        self.version = version
+        self.given: list[int] = []
+
+    def predict(self, texts: list[str]) -> list[dict[str, float]]:
+        self.given.append(len(texts))
+        return [dict.fromkeys(self.labels, int(text.split()[-1]) / 100) for text in texts]
+
+
+@pytest.mark.parametrize(
+    ("version", "groups"), [("ft-onnx-0123456789ab", [8, 8, 4]), ("ft-0123456789ab", [20])]
+)
+def test_an_int8_model_gets_a_request_in_groups(
+    version: str, groups: list[int], tmp_path: Path
+) -> None:
+    """Its memory grows steeply with the number of filings it holds at once."""
+    predictor = CountingPredictor(version)
+    classifier = Classifier(predictor, FilingStore(tmp_path))
+
+    results = classifier.classify_texts([f"Filing {number}" for number in range(20)])
+
+    assert predictor.given == groups
+    for number, result in enumerate(results):
+        assert result.probabilities == dict.fromkeys(predictor.labels, number / 100)

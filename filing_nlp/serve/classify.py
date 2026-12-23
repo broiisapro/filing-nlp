@@ -20,6 +20,11 @@ from filing_nlp.serve.filings import FilingStore
 from filing_nlp.serve.model import open_predictor
 
 MAX_ITEMS = 32
+# An int8 model's memory grows steeply with the number of filings it holds at once: a server
+# for one peaked at 6.6 GB with 32 and at 2.1 GB with 8. It gets a request in groups of this
+# size. Its answer for a filing moves a little with the filings beside it, so the group is as
+# large as fits a 2.7 GB host: on 200 validation filings, groups of 8 changed nothing.
+INT8_GROUP = 8
 # Far longer than the text of an 8-K, and short enough that cleaning a text made to be slow to
 # clean still ends.
 MAX_TEXT_CHARS = 50_000
@@ -49,6 +54,7 @@ class Classifier:
         self._predictor = predictor
         self._filings = filings
         self._max_items = max_items
+        self._group = INT8_GROUP if predictor.version.startswith("ft-onnx-") else max_items
         self._lock = threading.Lock()  # A model and its tokenizer take one caller at a time.
 
     def classify_texts(self, texts: list[str]) -> list[Result]:
@@ -80,8 +86,11 @@ class Classifier:
         # Cleaning can leave nothing, for a filing that only lists exhibits. The model would
         # still give numbers for an empty text, and they would mean nothing.
         full = [text for text in texts if text]
+        rows: list[dict[str, float]] = []
         with self._lock:
-            answers = iter(self._predictor.predict(full) if full else [])
+            for start in range(0, len(full), self._group):
+                rows += self._predictor.predict(full[start : start + self._group])
+        answers = iter(rows)
         results = []
         for accession, text in zip(accessions, texts, strict=True):
             probabilities = next(answers) if text else None
