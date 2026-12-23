@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
 import onnx
 import polars as pl
 import pytest
@@ -70,6 +71,25 @@ def test_int8_export_is_smaller_and_close(model_folder: Path) -> None:
     assert float_rows != int8_rows
     for a, b in zip(float_rows, int8_rows, strict=True):
         assert a == pytest.approx(b, abs=0.05)
+
+
+def test_int8_weights_cannot_overflow_on_any_cpu(model_folder: Path) -> None:
+    """x86 CPUs without VNNI add two products of a uint8 and a weight in 16 bits.
+
+    Weights of up to 64 always fit (2 * 255 * 64 < 32,768). Weights of up to 127 do not, and
+    such a CPU then gives wrong answers without an error. This holds on every machine, so the
+    test does not depend on the one it runs on.
+    """
+    graph = onnx.load(export(model_folder, "int8.onnx", int8=True) / "model.onnx").graph
+    stored = {tensor.name: onnx.numpy_helper.to_array(tensor) for tensor in graph.initializer}
+    weights = [
+        stored[node.input[1]]
+        for node in graph.node
+        if node.op_type == "MatMulInteger" and node.input[1] in stored
+    ]
+
+    assert len(weights) >= 3 * 4  # four matrices in each of the three layers
+    assert max(int(np.abs(weight.astype(int)).max()) for weight in weights) <= 64
 
 
 def test_folder_says_what_it_is_and_where_it_came_from(model_folder: Path) -> None:
