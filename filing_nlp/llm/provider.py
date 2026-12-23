@@ -40,6 +40,12 @@ AT_ONCE = 4  # the most commands running at the same moment
 # The command gets these variables and no others, so that no key or token set in this
 # shell can reach it, and it signs in the way it was set up to.
 _COMMAND_ENV = ("HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
+LIMIT_REACHED = "a limit was reached"  # in the message of a run that a later one can finish
+_SIGN_IN_REPORT = re.compile(
+    r"/login|not logged in|log ?in again|sign ?in again|invalid api key|authentication[_ ]error"
+    r"|oauth|credentials",
+    re.IGNORECASE,
+)
 _LIMIT_REPORT = re.compile(
     r"(usage|session|weekly|daily|monthly|rate|spend)[ _-]?limit|limit (reached|will reset)"
     r"|hit your [^.]{0,30}limit|quota|too many requests",
@@ -406,9 +412,15 @@ class CommandProvider:
                 f"the reply came from {', '.join(models)}, not only {self.settings.model}, "
                 f"the model in {MODEL_VAR}"
             )
+        bare = not text.lstrip().startswith(("{", "`"))
+        if bare and len(text) < 200 and _LIMIT_REPORT.search(text):
+            self._failure(text, 429)  # a notice in place of an answer is not one
         return Completion(text, read, written, self.settings.model)
 
     def _failure(self, problem: str, status: object) -> NoReturn:
+        problem = " ".join(problem.split())  # one line, so the whole report stays together
         if status == 429 or _LIMIT_REPORT.search(problem):
-            raise RunOver(f"a limit was reached, run again once it has reset: {problem}", 429)
+            raise RunOver(f"{LIMIT_REACHED}, run again once it has reset: {problem}", 429)
+        if status in (401, 403) or _SIGN_IN_REPORT.search(problem):
+            raise RunOver(f"the client is not signed in or may not use the model: {problem}")
         raise ProviderError(problem, status if isinstance(status, int) else None)

@@ -355,7 +355,8 @@ def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) 
     except Stop as error:
         answered = _paid(Recordings.load(folder, prompt.hash))
         done = sum(filing.accession in answered for filing in filings)
-        raise Stop(f"{error}\n{_unanswered(filings, done)}") from None
+        sent = f"{provider.calls} requests sent"
+        raise Stop(f"{error}\n{_unanswered(filings, done)}\n{sent}") from None
     finally:
         provider.close()
     if isinstance(provider, CommandProvider) and provider.calls:

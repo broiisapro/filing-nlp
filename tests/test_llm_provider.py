@@ -15,6 +15,7 @@ import pytest
 
 from filing_nlp.interfaces import Completion, LLMProvider, Message
 from filing_nlp.llm.provider import (
+    LIMIT_REACHED,
     CallLimitReached,
     CommandProvider,
     CommandSettings,
@@ -487,3 +488,30 @@ def test_command_settings_come_from_the_environment() -> None:
 def test_bad_command_settings_are_refused(line: str, model: str, problem: str) -> None:
     with pytest.raises(ProviderError, match=problem):
         CommandSettings.from_env({"LLM_COMMAND": line, "LLM_MODEL": model})
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        {"problem": "Invalid API key · Please run /login"},
+        {"problem": "Not logged in · Please run /login"},
+        {"problem": "OAuth token has expired"},
+        {"problem": "API Error: 401 authentication_error", "status": 401},
+    ],
+)
+def test_a_command_that_is_not_signed_in_ends_the_run(tmp_path: Path, plan: dict[str, Any]) -> None:
+    provider = CommandProvider(command(tmp_path, fail_on="Filing", **plan), max_calls=1)
+
+    with pytest.raises(RunOver, match="signed in") as caught:
+        provider.complete(BOTH)
+
+    assert LIMIT_REACHED not in str(caught.value), "waiting would not sign it in"
+
+
+def test_a_limit_notice_given_as_an_answer_is_not_taken_for_one(tmp_path: Path) -> None:
+    provider = CommandProvider(
+        command(tmp_path, answer="You've hit your session limit · resets 5pm"), max_calls=1
+    )
+
+    with pytest.raises(RunOver, match=LIMIT_REACHED):
+        provider.complete(BOTH)

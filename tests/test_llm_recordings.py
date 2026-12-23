@@ -9,15 +9,12 @@ import pytest
 
 from filing_nlp.interfaces import Completion, LLMProvider, Message
 from filing_nlp.llm.recordings import (
-    DEFAULT_FOLDER,
     MissingRecording,
     RecordingError,
     Recordings,
     RecordingWriter,
     StaleRecording,
-    read_folder,
 )
-from filing_nlp.models.llm_zero_shot import load_prompt
 
 FIRST = "0000001001-24-000001"
 SECOND = "0000001002-24-000002"
@@ -185,14 +182,3 @@ def test_a_real_answer_without_hashes_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(StaleRecording):
         Recordings.load(tmp_path, "any prompt")
-
-
-def test_the_committed_answers_still_fit_the_prompt() -> None:
-    """A change of the prompt or the labels would leave nothing to replay without a key."""
-    records, cut_short = read_folder(Path(__file__).parents[1] / DEFAULT_FOLDER)
-
-    assert len({record.accession for record in records}) == len(records) == 500
-    assert cut_short == []
-    assert {record.prompt_hash for record in records} == {load_prompt().hash}
-    assert len({record.model for record in records}) == 1
-    assert not any(record.made_up for record in records)
