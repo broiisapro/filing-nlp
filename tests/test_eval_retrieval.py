@@ -79,6 +79,9 @@ def test_a_wrong_expected_filing_lowers_recall(
     assert ask_eval(good, index_folder, corpus_file, tmp_path / "good") == 0
     assert "recall@5 1.000" in capsys.readouterr().out
     assert recall(tmp_path / "good") == 1
+    # 0.025 ** (1 / 4) is 0.398: with four right answers, 60% wrong ones can't be ruled out.
+    page = (tmp_path / "good" / "search.md").read_text()
+    assert "All questions: with 4 questions, up to 60% of such questions" in page
 
     with Index(index_folder, WordCounter()) as index:
         hits = index.search(answered[0]["question"], 5, one_per_filing=True)
@@ -92,6 +95,8 @@ def test_a_wrong_expected_filing_lowers_recall(
     assert recall(tmp_path / "bad", "company_not_named") == 1
     page = (tmp_path / "bad" / "search.md").read_text()
     assert "## Not found" in page and wrong in page
+    assert "All questions: with" not in page
+    assert "Company not named: with 2 questions, up to 84%" in page
     assert str(tmp_path) not in page
 
 

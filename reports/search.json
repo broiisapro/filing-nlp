@@ -1,0 +1,801 @@
+{
+  "groups": {
+    "all": {
+      "questions": 50,
+      "recall_at_5": {
+        "value": 0.89,
+        "low": 0.81,
+        "high": 0.96
+      }
+    },
+    "company_named": {
+      "questions": 25,
+      "recall_at_5": {
+        "value": 1.0,
+        "low": 1.0,
+        "high": 1.0
+      }
+    },
+    "company_not_named": {
+      "questions": 25,
+      "recall_at_5": {
+        "value": 0.78,
+        "low": 0.62,
+        "high": 0.92
+      }
+    }
+  },
+  "limit": null,
+  "filings": 20827,
+  "corpus_sha256": "9a89eb9dbfd030583421851f74e36a742a0a6518b0071d8a2cb68c4f4aa1f46a",
+  "questions_sha256": "4b7e4bdb88af97d5b9cf632921b8af73a363e21105323974476bf21ba4106c96",
+  "model": "BAAI/bge-small-en-v1.5",
+  "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+  "time": "2026-12-23T06:08:26+00:00",
+  "commit": "116f54ba1971a68c5a38255fe0429712ba29bef6",
+  "uncommitted_changes": false,
+  "bootstrap": {
+    "samples": 1000,
+    "seed": 13,
+    "level": 0.95
+  },
+  "outcomes": [
+    {
+      "question": "Which chipmaker signed a deal in October 2020 to sell its flash memory business to a Korean rival?",
+      "names_company": false,
+      "expected": [
+        "0001193125-20-272580"
+      ],
+      "found": [
+        "0001193125-21-369552",
+        "0000050863-25-000060",
+        "0000723125-19-000003",
+        "0001193125-20-272580",
+        "0001193125-19-149855"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which mining company got its banks to loosen a debt limit on its credit line in November 2019?",
+      "names_company": false,
+      "expected": [
+        "0000831259-19-000041"
+      ],
+      "found": [
+        "0001193125-20-223751",
+        "0001510295-22-000054",
+        "0001193125-22-199694",
+        "0000882835-20-000026",
+        "0000950103-22-019608"
+      ],
+      "recall": 0.0
+    },
+    {
+      "question": "Which airline took federal payroll aid in April 2020 and promised not to lay off staff?",
+      "names_company": false,
+      "expected": [
+        "0001683168-20-001252"
+      ],
+      "found": [
+        "0001683168-20-001252",
+        "0001683168-21-001512",
+        "0001683168-21-000171",
+        "0001683168-20-001539",
+        "0001564590-21-034278"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which company ended the leases on its old headquarters buildings in Santa Clara at the end of 2019?",
+      "names_company": false,
+      "expected": [
+        "0001193125-19-319166"
+      ],
+      "found": [
+        "0001193125-19-319166",
+        "0000950142-23-001205",
+        "0001193125-22-011863",
+        "0001193125-20-312056",
+        "0001327567-21-000020"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Who completed the purchase of iPipeline in August 2019?",
+      "names_company": false,
+      "expected": [
+        "0000882835-19-000042"
+      ],
+      "found": [
+        "0000882835-19-000042",
+        "0000882835-19-000039",
+        "0000885725-19-000006",
+        "0000882835-19-000038",
+        "0000050863-19-000022"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which rail equipment maker completed its merger with General Electric's transportation business?",
+      "names_company": false,
+      "expected": [
+        "0001140361-19-003790",
+        "0001140361-19-008015"
+      ],
+      "found": [
+        "0001206774-19-000569",
+        "0000040545-21-000069",
+        "0001140361-19-008015",
+        "0001140361-19-002133",
+        "0001193125-21-178727"
+      ],
+      "recall": 0.5
+    },
+    {
+      "question": "Which insurance broker completed its takeover of Jardine Lloyd Thompson?",
+      "names_company": false,
+      "expected": [
+        "0000950103-19-004296"
+      ],
+      "found": [
+        "0000950103-19-004296",
+        "0000062709-19-000023",
+        "0000092230-24-000013",
+        "0001193125-23-089635",
+        "0001193125-24-132563"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which contractor closed its purchase of Blattner in October 2021?",
+      "names_company": false,
+      "expected": [
+        "0001193125-21-300152"
+      ],
+      "found": [
+        "0001193125-21-300152",
+        "0001193125-21-280711",
+        "0000950103-19-002635",
+        "0001193125-21-266919",
+        "0000950142-23-001205"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which company finished selling its biopharma unit to Danaher in 2020?",
+      "names_company": false,
+      "expected": [
+        "0000040545-20-000012"
+      ],
+      "found": [
+        "0001206774-19-000568",
+        "0000313616-20-000079",
+        "0000040545-20-000012",
+        "0001193125-19-049954",
+        "0001193125-19-279253"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which warehouse owner sold bonds in Japanese yen in June 2021?",
+      "names_company": false,
+      "expected": [
+        "0001104659-21-086264"
+      ],
+      "found": [
+        "0001193125-23-159431",
+        "0001552781-21-000562",
+        "0001193125-20-192678",
+        "0001104659-23-097289",
+        "0001193125-21-275152"
+      ],
+      "recall": 0.0
+    },
+    {
+      "question": "Which company signed a one-year bridge loan in euros in April 2020 to help pay for QIAGEN?",
+      "names_company": false,
+      "expected": [
+        "0001104659-20-050324",
+        "0001104659-20-072419"
+      ],
+      "found": [
+        "0001193125-20-095953",
+        "0001104659-20-050324",
+        "0001193125-21-156256",
+        "0001104659-20-030289",
+        "0001193125-20-086135"
+      ],
+      "recall": 0.5
+    },
+    {
+      "question": "Which phone company gave new shares to the former owner of TracFone when that purchase closed?",
+      "names_company": false,
+      "expected": [
+        "0001193125-21-337924"
+      ],
+      "found": [
+        "0001193125-21-337924",
+        "0001193125-20-244735",
+        "0001193125-24-132563",
+        "0001193125-23-089635",
+        "0001140361-21-003114"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which exchange operator sold a billion dollars of preferred stock to Google?",
+      "names_company": false,
+      "expected": [
+        "0001193125-21-319504"
+      ],
+      "found": [
+        "0001193125-21-319504",
+        "0000950170-24-133686",
+        "0001193125-23-020502",
+        "0001193125-23-180985",
+        "0001193125-23-210853"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which bank's board did Marc Casper decide to leave in 2021?",
+      "names_company": false,
+      "expected": [
+        "0001193125-21-018893"
+      ],
+      "found": [
+        "0001193125-21-018893",
+        "0001193125-19-310253",
+        "0001193125-22-030664",
+        "0001193125-25-314935",
+        "0001193125-19-047094"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which company chose Jon Vander Ark as its next chief executive in 2021?",
+      "names_company": false,
+      "expected": [
+        "0001193125-21-100584",
+        "0001060391-21-000027"
+      ],
+      "found": [
+        "0001193125-21-100584",
+        "0001060391-21-000027",
+        "0001193125-19-133178",
+        "0001140361-23-020605",
+        "0001193125-23-102124"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which railway asked its shareholders for an advisory vote on its climate plans in 2023?",
+      "names_company": false,
+      "expected": [
+        "0001193125-23-170198"
+      ],
+      "found": [
+        "0000100885-21-000396",
+        "0001193125-23-170198",
+        "0001534701-21-000116",
+        "0001534701-20-000156",
+        "0000003570-23-000076"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which disk drive maker raised its profit forecast because it now spreads the cost of its equipment over more years?",
+      "names_company": false,
+      "expected": [
+        "0001193125-19-247385"
+      ],
+      "found": [
+        "0001137789-24-000194",
+        "0001137789-23-000125",
+        "0001137789-23-000035",
+        "0001193125-23-231165",
+        "0001193125-20-159172"
+      ],
+      "recall": 0.0
+    },
+    {
+      "question": "Which company's finance chief left in 2023 to run RingCentral?",
+      "names_company": false,
+      "expected": [
+        "0001645590-23-000079"
+      ],
+      "found": [
+        "0001645590-23-000079",
+        "0001474432-25-000025",
+        "0001193125-23-098542",
+        "0001713683-25-000078",
+        "0000202058-23-000059"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which broker's vice chairman set up a plan in 2020 to sell a million of his shares?",
+      "names_company": false,
+      "expected": [
+        "0001381197-20-000051"
+      ],
+      "found": [
+        "0000897069-19-000164",
+        "0000064040-22-000161",
+        "0000064040-20-000166",
+        "0000019617-23-000517",
+        "0000104169-25-000238"
+      ],
+      "recall": 0.0
+    },
+    {
+      "question": "Why was testing at the third Vogtle reactor delayed in March 2021?",
+      "names_company": false,
+      "expected": [
+        "0000092122-21-000029"
+      ],
+      "found": [
+        "0000092122-23-000067",
+        "0000092122-21-000029",
+        "0000092122-20-000038",
+        "0000092122-23-000058",
+        "0000092122-24-000003"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "How was a shareholder lawsuit over the takeover of Celgene settled?",
+      "names_company": false,
+      "expected": [
+        "0001140361-19-006510",
+        "0001140361-20-018818"
+      ],
+      "found": [
+        "0001140361-19-006510",
+        "0001140361-21-005853",
+        "0001140361-23-009050",
+        "0001140361-20-005184",
+        "0001140361-22-006591"
+      ],
+      "recall": 0.5
+    },
+    {
+      "question": "Which company said in 2020 that it would close the Byron and Dresden nuclear plants?",
+      "names_company": false,
+      "expected": [
+        "0001109357-20-000174"
+      ],
+      "found": [
+        "0001109357-20-000174",
+        "0001109357-21-000054",
+        "0001109357-21-000085",
+        "0001413329-19-000073",
+        "0001109357-20-000169"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which carmaker's lending arm decided to wind down in Brazil and Argentina?",
+      "names_company": false,
+      "expected": [
+        "0000037996-21-000048"
+      ],
+      "found": [
+        "0000037996-19-000010",
+        "0000037996-21-000004",
+        "0000037996-20-000024",
+        "0000037996-21-000048",
+        "0001467858-20-000050"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which cosmetics company decided to replace KPMG as its auditor in 2020?",
+      "names_company": false,
+      "expected": [
+        "0001104659-20-025412"
+      ],
+      "found": [
+        "0001104659-20-025412",
+        "0000815556-24-000033",
+        "0001413447-19-000073",
+        "0001041061-20-000037",
+        "0001104659-19-065423"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which storage maker issued 1.6 billion dollars of convertible notes in November 2023?",
+      "names_company": false,
+      "expected": [
+        "0001193125-23-270415"
+      ],
+      "found": [
+        "0001193125-21-324419",
+        "0001193125-23-266188",
+        "0001193125-23-270415",
+        "0001193125-23-234372",
+        "0001137789-22-000137"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "When did eBay finish selling StubHub?",
+      "names_company": true,
+      "expected": [
+        "0001065088-20-000010",
+        "0001065088-20-000009",
+        "0001065088-20-000013"
+      ],
+      "found": [
+        "0001065088-20-000032",
+        "0001065088-20-000013",
+        "0001065088-20-000010",
+        "0001065088-20-000009",
+        "0001193125-19-300004"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "When did Broadcom complete its takeover of VMware?",
+      "names_company": true,
+      "expected": [
+        "0001140361-23-054354"
+      ],
+      "found": [
+        "0001193125-25-200108",
+        "0001140361-24-032566",
+        "0001140361-23-054354",
+        "0001193125-22-160371",
+        "0001571996-24-000004"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What were the terms of the interest-free convertible notes Cloudflare sold in 2021?",
+      "names_company": true,
+      "expected": [
+        "0001193125-21-246066"
+      ],
+      "found": [
+        "0001193125-21-246066",
+        "0001193125-20-143978",
+        "0001104659-25-060250",
+        "0001477333-23-000045",
+        "0001477333-21-000033"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What did Ares agree to pay for Black Creek's real estate business in 2021?",
+      "names_company": true,
+      "expected": [
+        "0001628280-21-010779"
+      ],
+      "found": [
+        "0001628280-21-010779",
+        "0001104659-20-039830",
+        "0001104659-21-048093",
+        "0001104659-21-074260",
+        "0001628280-21-006429"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What stock award did Amazon give Andy Jassy for becoming chief executive?",
+      "names_company": true,
+      "expected": [
+        "0001018724-21-000016"
+      ],
+      "found": [
+        "0001018724-21-000016",
+        "0001018724-21-000002",
+        "0001018724-20-000026",
+        "0001104659-25-052014",
+        "0001104659-24-065117"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Who became Duke Energy's finance chief in September 2022?",
+      "names_company": true,
+      "expected": [
+        "0001104659-22-084711"
+      ],
+      "found": [
+        "0001104659-22-084711",
+        "0001104659-22-124536",
+        "0001326160-22-000244",
+        "0001326160-22-000177",
+        "0001326160-22-000277"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which FedEx executive joined Royal Caribbean's board in 2023?",
+      "names_company": true,
+      "expected": [
+        "0001104659-23-034466"
+      ],
+      "found": [
+        "0001104659-23-034466",
+        "0001193125-23-199169",
+        "0001193125-22-086689",
+        "0001193125-25-144345",
+        "0001193125-22-072044"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What limits on common dividends came with Goldman Sachs's Series W preferred stock?",
+      "names_company": true,
+      "expected": [
+        "0001193125-23-216014"
+      ],
+      "found": [
+        "0001193125-23-216014",
+        "0001193125-21-131584",
+        "0001193125-20-016984",
+        "0001193125-21-313503",
+        "0001193125-21-227473"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "How did Marriott change its bylaws in August 2023?",
+      "names_company": true,
+      "expected": [
+        "0001193125-23-203849"
+      ],
+      "found": [
+        "0001193125-23-203849",
+        "0001193125-22-039831",
+        "0001193125-19-220960",
+        "0001193125-21-056950",
+        "0001193125-23-070726"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which board committees did Valero rename in 2022?",
+      "names_company": true,
+      "expected": [
+        "0001193125-22-079486"
+      ],
+      "found": [
+        "0001193125-22-079486",
+        "0001193125-22-273954",
+        "0001193125-25-208186",
+        "0001193125-21-276162",
+        "0001193125-23-142878"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What did Chubb's shareholders approve at the special meeting in November 2021?",
+      "names_company": true,
+      "expected": [
+        "0001104659-21-133700"
+      ],
+      "found": [
+        "0001104659-22-005934",
+        "0001104659-22-087896",
+        "0001104659-21-133700",
+        "0001104659-22-063381",
+        "0001193125-21-239280"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "How did Equinix shareholders vote in 2020 on disclosing political spending?",
+      "names_company": true,
+      "expected": [
+        "0001628280-20-009781"
+      ],
+      "found": [
+        "0001628280-20-009781",
+        "0001101239-19-000006",
+        "0001628280-21-011428",
+        "0001628280-22-015566",
+        "0001628280-24-025605"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which directors did Datadog's shareholders elect in 2023?",
+      "names_company": true,
+      "expected": [
+        "0001561550-23-000031"
+      ],
+      "found": [
+        "0001561550-23-000031",
+        "0001561550-25-000162",
+        "0001561550-22-000029",
+        "0001193125-20-169581",
+        "0001561550-24-000071"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "At what rate did Becton Dickinson's mandatory convertible preferred stock turn into common shares in 2023?",
+      "names_company": true,
+      "expected": [
+        "0001140361-23-027393"
+      ],
+      "found": [
+        "0001140361-23-027393",
+        "0000010795-23-000015",
+        "0000947871-20-000519",
+        "0000885725-23-000033",
+        "0001193125-23-179441"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "When did Energy Transfer's managers meet investors at the energy infrastructure conference in 2023?",
+      "names_company": true,
+      "expected": [
+        "0001276187-23-000041"
+      ],
+      "found": [
+        "0001276187-23-000041",
+        "0001276187-22-000044",
+        "0001276187-23-000072",
+        "0001276187-24-000088",
+        "0001276187-25-000091"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What did Sky ask its noteholders to agree to after Comcast bought it?",
+      "names_company": true,
+      "expected": [
+        "0000950103-19-003575",
+        "0000950103-19-004753"
+      ],
+      "found": [
+        "0000950103-19-005150",
+        "0000950103-19-006870",
+        "0000950103-19-004753",
+        "0000950103-23-006594",
+        "0000950103-19-003575"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What quarterly dividend did Marvell declare in September 2021?",
+      "names_company": true,
+      "expected": [
+        "0001193125-21-280731"
+      ],
+      "found": [
+        "0001193125-21-280731",
+        "0001193125-21-181434",
+        "0001193125-23-236196",
+        "0001193125-21-361116",
+        "0001193125-22-250163"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "How many SpinCo shares did McKesson give for each of its own shares in the Change Healthcare exchange offer?",
+      "names_company": true,
+      "expected": [
+        "0001193125-20-063349"
+      ],
+      "found": [
+        "0001193125-20-063349",
+        "0001193125-20-029095",
+        "0001193125-20-072880",
+        "0001193125-19-079567",
+        "0000927653-20-000023"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "When were Aflac employees unable to trade in their 401(k) accounts in 2020?",
+      "names_company": true,
+      "expected": [
+        "0000004977-20-000088"
+      ],
+      "found": [
+        "0000004977-20-000088",
+        "0000004977-19-000194",
+        "0000004977-22-000139",
+        "0000004977-23-000198",
+        "0001193125-20-094748"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Which loan agreement did Caterpillar cancel in 2020 without ever drawing on it?",
+      "names_company": true,
+      "expected": [
+        "0000018230-20-000231"
+      ],
+      "found": [
+        "0000018230-20-000231",
+        "0000018230-20-000142",
+        "0000018230-20-000236",
+        "0000018230-19-000239",
+        "0000018230-22-000199"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "Until when was Martin Marietta's receivables funding extended in September 2019?",
+      "names_company": true,
+      "expected": [
+        "0000950157-19-001073"
+      ],
+      "found": [
+        "0000950157-19-001073",
+        "0000950157-20-001165",
+        "0000950157-25-000794",
+        "0000950157-23-000976",
+        "0000950157-24-001270"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "How much bigger did AMETEK make its revolving credit line in 2022?",
+      "names_company": true,
+      "expected": [
+        "0001037868-22-000027"
+      ],
+      "found": [
+        "0001037868-22-000027",
+        "0001037868-25-000002",
+        "0001037868-21-000014",
+        "0000018230-22-000199",
+        "0001037868-24-000051"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "How large is the credit line that Tesla signed in January 2023?",
+      "names_company": true,
+      "expected": [
+        "0001564590-23-000799"
+      ],
+      "found": [
+        "0001564590-23-000799",
+        "0001564590-19-006788",
+        "0001564590-23-000002",
+        "0001564590-19-046961",
+        "0001104659-23-023788"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "What did Ecolab decide in February 2021 about the restructuring of its institutional business?",
+      "names_company": true,
+      "expected": [
+        "0001558370-21-001022"
+      ],
+      "found": [
+        "0001558370-21-001022",
+        "0001558370-24-010319",
+        "0001558370-21-016420",
+        "0001558370-21-013748",
+        "0001558370-20-011283"
+      ],
+      "recall": 1.0
+    },
+    {
+      "question": "How much did Bank of America earn in the whole of 2020?",
+      "names_company": true,
+      "expected": [
+        "0000070858-21-000004"
+      ],
+      "found": [
+        "0000070858-21-000004",
+        "0000070858-20-000003",
+        "0000070858-21-000016",
+        "0000070858-20-000034",
+        "0000070858-19-000008"
+      ],
+      "recall": 1.0
+    }
+  ]
+}

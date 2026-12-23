@@ -106,6 +106,22 @@ def _groups(outcomes: Sequence[Outcome]) -> dict[str, list[Outcome]]:
     }
 
 
+def _never_wrong(titles: Mapping[str, str], groups: Mapping[str, Any]) -> list[str]:
+    """Redrawing right answers never gives a wrong one, so such an interval has no width."""
+    lines = []
+    for group, scores in groups.items():
+        if scores and scores["recall_at_5"]["low"] == 1:
+            number = scores["questions"]
+            # At this share of wrong answers, seeing none has a chance of 2.5%.
+            share = 1 - 0.025 ** (1 / number)
+            lines += [
+                f"{titles[group]}: with {number} questions, up to {share:.0%} of such questions "
+                "could still go wrong. The interval can't show that, because none did here.",
+                "",
+            ]
+    return lines
+
+
 def render(report: Mapping[str, Any]) -> str:
     titles = {
         "all": "All questions",
@@ -135,6 +151,10 @@ def render(report: Mapping[str, Any]) -> str:
         "",
         f"The expected filings are from 20{min(years)} to 20{max(years)}. Every passage found was "
         "checked: it is in its filing word for word.",
+        "",
+        *_never_wrong(titles, report["groups"]),
+        "Every question has an answer in these filings. What the search does when there is none "
+        "is not measured.",
         "",
     ]
     if missed:

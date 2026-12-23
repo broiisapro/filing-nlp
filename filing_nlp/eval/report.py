@@ -8,6 +8,7 @@ import argparse
 import re
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import combinations
@@ -25,6 +26,9 @@ from filing_nlp.eval.comparison import NOT_APPLICABLE, render
 from filing_nlp.eval.files import write_json, write_text
 
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+_QUANTIZED = "-onnx"
+# The most macro F1 that the smaller, faster version of a model may lose.
+MOST_LOST = 0.01
 
 
 @dataclass(frozen=True)
@@ -188,6 +192,23 @@ def read_notes(folder: Path, candidates: list[Candidate]) -> dict[str, str]:
     return notes
 
 
+def quantization_check(macro_f1: Mapping[str, float]) -> list[tuple[str, bool]]:
+    """For each `-onnx` model whose original was scored too: what it loses, and if that passes."""
+    checks = []
+    for name, value in macro_f1.items():
+        original = name.replace(_QUANTIZED, "", 1)
+        if original == name or original not in macro_f1:
+            continue
+        change = value - macro_f1[original]
+        # 0.85 - 0.84 is a little under 0.01 in floating point, and still a whole point.
+        passes = change > -MOST_LOST + 1e-9
+        points = f"{100 * change:+.2f}" if round(100 * change, 2) else "0.00"
+        verdict = "passes" if passes else "fails"
+        line = f"{name} against {original}: macro F1 {points} points, {verdict}"
+        checks.append((f"{line} (it may lose less than {100 * MOST_LOST:.1f})", passes))
+    return checks
+
+
 def _evaluate(args: argparse.Namespace) -> int:
     corpus = schemas.read_corpus(args.corpus)
     sample_from: str | None = args.sample_from
@@ -247,7 +268,12 @@ def _evaluate(args: argparse.Namespace) -> int:
             f"{macro['high']:.3f}, {out / f'eval-{name}{run.suffix}.json'}"
         )
     print(f"comparison: {out / f'comparison{run.suffix}.md'}")
-    return 0
+    checks = quantization_check(
+        {name: report["all_companies"]["macro_f1"]["value"] for name, report in reports.items()}
+    )
+    for line, _ in checks:
+        print(line)
+    return 0 if all(passes for _, passes in checks) else 1
 
 
 def run(args: argparse.Namespace) -> int:
