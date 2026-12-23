@@ -114,7 +114,7 @@ Some uses need more than a fresh clone has. `train` needs `data/corpus.parquet` 
 | `labels.json` | The label keys, in order |
 | `training.json` | Base model and commit, seed, corpus hash, device, time, peak memory, settings, loss history |
 
-Training writes to `<out>.partial` and renames it when finished. It will not replace an existing folder. The model version is `ft-` and the start of the weights' SHA-256. Loading reads local files only and takes weights from safetensors or ONNX files, never pickle. A folder that `export-onnx` writes has `model.onnx` in place of `model.safetensors`, and its version starts with `ft-onnx-`. A guidance model has no `thresholds.json`: see [guidance](guidance.md).
+Training writes to `<out>.partial` and renames it when finished. It will not replace an existing folder. The model version is `ft-` and the start of the weights' SHA-256. Loading reads local files only and takes weights from safetensors or ONNX files, never pickle. A folder that `export-onnx` writes has `model.onnx` in place of `model.safetensors`, and its version starts with `ft-onnx-`. Exporting the same folder again on the same machine, with the same packages, gives the same version. The scored int8 export, `ft-onnx-b9461499c273`, is older and can't be made again, so [keep its folder](../benchmarks/onnx.md#which-export-the-scores-belong-to). A guidance model has no `thresholds.json`: see [guidance](guidance.md).
 
 ### Files written by the other commands
 
