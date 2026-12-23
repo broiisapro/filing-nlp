@@ -12,7 +12,7 @@ On 5,782 test filings the encoder's macro F1 is 0.837 against 0.799 for TF-IDF, 
 
 ![The web demo's answer for one filing: two labels, and the probability of every label](docs/demo.png)
 
-The web demo running the fine-tuned model, which is not published yet, on one test filing about a new credit agreement. Both labels it gives are the ones the company filed. One picked filing says nothing about accuracy.
+The web demo running the [published fine-tuned model](https://huggingface.co/broiisapro/filing-nlp-8k-topics) on one test filing about a new credit agreement. Both labels it gives are the ones the company filed. One picked filing says nothing about accuracy.
 
 ## Results
 
@@ -127,11 +127,13 @@ Limits of both: neither was measured on an x86 processor, where int8 answers can
 - Only the main document of a filing is read, not its exhibits.
 - The LLM baseline was asked once per filing, with no examples and no tuning of its prompt on the test split. Another prompt or run may score differently.
 - The encoder's settings were compared on one run each, so small differences between them mean little.
-<!-- from-reports:retraining d493354352f4 0360528877eb -->
+<!-- from-reports:retraining c247187749fb 0360528877eb -->
 - Retraining does not reproduce the published model exactly: a repeat of the same training on the same Mac gave 0.849 macro-F1 on validation, and the published model has 0.856.
 <!-- /from-reports -->
 
 ## Model card
+
+The weights are [on Hugging Face](https://huggingface.co/broiisapro/filing-nlp-8k-topics) under the `Apache-2.0` licence; [Try it](#try-it) downloads them.
 
 **Intended use:** tagging the topic of 8-K filings from large US companies, for search, filtering and research on how such classifiers behave.
 
@@ -258,7 +260,22 @@ curl -fsS -X POST localhost:8080/classify -H 'content-type: application/json' -d
 kill %1
 ```
 
-No trained model is included, so both use a stub here: its answers are fixed and are not predictions. With a model folder of your own, pass it as `--model` (for the web page, after the `--`). Try the accession number `0000004977-20-000088` on the page, one of the filings committed for tests. Leave `SEC_USER_AGENT` unset for this, or a filing that is not among them is downloaded from SEC into `tests/fixtures/sec`. [More about the demo and the API](docs/serving.md).
+No trained model is in the repository, so both commands above use a stub: its answers are fixed and are not predictions.
+
+The trained model, `ft-1f059078fd2e`, is [published on Hugging Face](https://huggingface.co/broiisapro/filing-nlp-8k-topics). This downloads it into `artifacts/model`:
+
+```bash
+# The weights, model.safetensors, are 598 MB.
+uv run hf download broiisapro/filing-nlp-8k-topics --local-dir artifacts/model
+```
+
+Running that line again after a broken download starts the weights from the beginning. On a slow or unsteady connection, fetch the weights with this line after it. Run it again after a stop, and it goes on from where it was:
+
+```bash
+curl -fL -C - -o artifacts/model/model.safetensors https://huggingface.co/broiisapro/filing-nlp-8k-topics/resolve/main/model.safetensors
+```
+
+Then give the API `--model artifacts/model` in place of `stub`, and add the same option to the end of the web page's command. The first start of this model can take longer than the pause in those lines, so wait until the server says it is running before you send a request. A model folder that you trained works the same way. Try the accession number `0000004977-20-000088` on the page, one of the filings committed for tests. Leave `SEC_USER_AGENT` unset for this, or a filing that is not among them is downloaded from SEC into `tests/fixtures/sec`. [More about the demo and the API](docs/serving.md).
 
 ## Settings
 
@@ -278,4 +295,4 @@ A `.env` file is not read without `--env-file`. A variable already set in your s
 - [How it fits together](docs/architecture.md)
 - [Building the corpus](docs/corpus.md), [the models](docs/models.md), [evaluation](docs/evaluation.md), [serving](docs/serving.md)
 - [Search and questions](docs/search.md), and [a second task on guidance in press releases](docs/guidance.md), which has no results yet
-- Licence: [MIT](LICENSE)
+- Licence: [MIT](LICENSE) for the code, `Apache-2.0` for the published weights

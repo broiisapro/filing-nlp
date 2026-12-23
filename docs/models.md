@@ -92,7 +92,7 @@ uv run filing-nlp cost --corpus data/fx/corpus.parquet --out artifacts/reports
 uv run pytest -q tests/test_finetune.py tests/test_predict.py tests/test_chunking.py tests/test_onnx.py
 ```
 
-Some uses need more than a fresh clone has. `train` needs `data/corpus.parquet` built from SEC downloads and a download of ModernBERT-base; its time and memory are in [the real training runs](../benchmarks/real-run.md). `predict` and `export-onnx` need the model folder that `train` writes. To replay the whole test split, `predict-llm` needs the same `data/corpus.parquet`. `predict-llm --mode live` needs a `--max-calls` limit and either `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`, or `LLM_COMMAND` and `LLM_MODEL`. It can cost money. The [README](../README.md) says how to pass settings from a `.env` file.
+Some uses need more than a fresh clone has. `train` needs `data/corpus.parquet` built from SEC downloads and a download of ModernBERT-base; its time and memory are in [the real training runs](../benchmarks/real-run.md). `predict` and `export-onnx` need a model folder: the one that `train` writes, or the [published one](#the-model-folder). To replay the whole test split, `predict-llm` needs the same `data/corpus.parquet`. `predict-llm --mode live` needs a `--max-calls` limit and either `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`, or `LLM_COMMAND` and `LLM_MODEL`. It can cost money. The [README](../README.md) says how to pass settings from a `.env` file.
 
 ### Options
 
@@ -105,6 +105,17 @@ Some uses need more than a fresh clone has. `train` needs `data/corpus.parquet` 
 | `cost` | `--corpus`; `--recordings` (`recordings/events`); `--pricing` (`configs/pricing.yaml`); `--out` (`reports`); `--limit` |
 
 ### The model folder
+
+The trained model, `ft-1f059078fd2e`, is [published on Hugging Face](https://huggingface.co/broiisapro/filing-nlp-8k-topics) under Apache-2.0, as a folder of this kind. From the root of the repository, after `uv sync`, this downloads it:
+
+```bash
+# The weights, model.safetensors, are 598 MB.
+uv run hf download broiisapro/filing-nlp-8k-topics --local-dir artifacts/model
+```
+
+Running it again after a broken download starts the weights from the beginning; the [README](../README.md#try-it) has a line that resumes them.
+
+`predict`, `export-onnx`, `serve` and `bench` then take `--model artifacts/model`. The folder holds these files:
 
 | File | Content |
 |---|---|
@@ -143,4 +154,4 @@ Training writes to `<out>.partial` and renames it when finished. It will not rep
 - Unless `--long-docs chunk` is used, the encoder never sees the middle of a long filing. That way of reading and the int8 export are both compared with the main model on the test split in [the other versions](../reports/variants/README.md); neither replaces it. The loss has no class weights for rare labels.
 - The same validation filings pick the thresholds and the best weights, so the macro-F1 in `training.json` is likely optimistic.
 - A stopped training run cannot resume. CUDA GPUs are not supported.
-- The trained model is not in the repository. An ONNX folder uses the thresholds of the model it came from, also with `--int8`.
+- The trained model is not in the repository; it is [downloaded separately](#the-model-folder). An ONNX folder uses the thresholds of the model it came from, also with `--int8`.
