@@ -8,7 +8,9 @@ Three models answer the same question on the same test set:
 2. **The LLM baseline**: a large language model asked once per filing, with no training.
 3. **A small encoder fine-tuned on a laptop.**
 
-This page describes the design. The parts are added to the repository one at a time.
+The scores are in the [model comparison](../reports/comparison.md). A second, smaller task reads press releases: does the company raise, lower or keep its forecast? It has [its own page](guidance.md).
+
+This page describes the design.
 
 ## How data moves
 
@@ -37,11 +39,11 @@ The models never talk to the evaluation directly. Each writes a predictions file
 | Part | What it does |
 |---|---|
 | `filing_nlp/sec` | Client for SEC EDGAR: rate limit, retries, a write-once cache with a manifest, and an offline mode for tests |
-| `filing_nlp/corpus` | HTML to plain text, leakage removal, labels from EDGAR's item list, splits, `corpus.parquet` |
+| `filing_nlp/corpus` | HTML to plain text, leakage removal, labels from EDGAR's item list, splits, `corpus.parquet`, and the press releases for the guidance task |
 | `filing_nlp/models` | The TF-IDF baseline, the LLM baseline's classifier, fine-tuning, prediction, ONNX export, long documents |
-| `filing_nlp/llm` | One provider interface to the language model, with live, recorded and mock versions |
-| `filing_nlp/eval` | Decision thresholds, metrics with confidence intervals, model comparison |
-| `filing_nlp/analysis` | The most confident mistakes and which labels get confused |
+| `filing_nlp/llm` | One provider interface to the language model, with live, recorded and mock versions, and the silver labels for the guidance task |
+| `filing_nlp/eval` | Decision thresholds, metrics with confidence intervals, model comparison, scores for the guidance task and for search |
+| `filing_nlp/analysis` | The most confident mistakes, which labels get confused, and labels compared with the headings in the documents |
 | `filing_nlp/labeling` | A tool for labelling the guidance task by hand |
 | `filing_nlp/serve`, `demo` | An HTTP API (FastAPI) and a small web page (Streamlit) |
 | `filing_nlp/index`, `filing_nlp/retrieval` | Search over the filings, answering with quotes that are checked against the source |
@@ -51,11 +53,11 @@ The models never talk to the evaluation directly. Each writes a predictions file
 
 The shared file shapes are checked on every read and write, so a part that produces a wrong table fails there and not three steps later.
 
-More on each part: [corpus and leakage](corpus.md), [models](models.md), [evaluation](evaluation.md), [serving and speed](serving.md).
+More on each part: [corpus and leakage](corpus.md), [models](models.md), [evaluation](evaluation.md), [serving and speed](serving.md), [search and questions](search.md), [guidance task](guidance.md).
 
 ## Labels
 
-Nobody labels filings by hand. When a company files an 8-K it states which items the filing reports, and EDGAR publishes that list. `configs/labels.yaml` keeps the eleven items used as labels and groups every other item as `other`.
+Nobody labels these filings by hand. When a company files an 8-K it states which items the filing reports, and EDGAR publishes that list. `configs/labels.yaml` keeps the eleven items used as labels and groups every other item as `other`.
 
 - Item 9.01 only says that exhibits are attached, so it is not a label.
 - Amendments (8-K/A) are dropped: they repeat an earlier filing.
@@ -69,14 +71,14 @@ The label is printed in the filing, as a heading such as "Item 2.02 Results of O
 
 - the cover page, up to the first item heading;
 - item headings, including ones split across HTML tags or written with unusual spaces;
-- every standard item title, with or without its number, for all 8-K items and not only the labels;
-- item numbers mentioned in running text;
+- every standard item title, with or without its number, for all 8-K items and not only the labels (four that are also ordinary phrases go only when written as a title);
+- item numbers and Regulation FD mentioned in running text;
 - the exhibit index, Item 9.01 and the signature block;
-- boilerplate paragraphs that name items.
+- stock sentences that name items.
 
 Nothing marks where text was removed, because a marker would be a clue too.
 
-The whole cleaned corpus is scanned for item codes and titles, and building it fails on any hit. A second check is run by hand: `eval --models tfidf,tfidf-first-200` also scores the TF-IDF model on only the first 200 characters of each filing, and if that does nearly as well as on the full text, something is still leaking.
+The whole cleaned corpus is scanned for item codes and titles, and building it fails on any hit. A second check is run by hand: `eval --models tfidf,tfidf-first-200` also scores the TF-IDF model on only the first 200 characters of each filing, and if that does nearly as well as on the full text, something may still be leaking. That check is in the [model comparison](../reports/comparison.md), and [the error analysis](../reports/errors.md) discusses it.
 
 ## Splits
 
@@ -96,9 +98,9 @@ The companies are chosen from today's largest, so companies that have since disa
 
 **TF-IDF** uses words and word pairs, with class weights for rare labels. Its vocabulary is learned from train only.
 
-**The LLM baseline** gets one prompt per filing and must answer in JSON. An answer that cannot be read counts as predicting no label and stays in the results, because dropping it would flatter the score. Replies are recorded with a hash of the prompt, so that a comparison can be run again from the recordings without a key, and a recording made with another prompt is refused. No recordings of real replies are committed yet.
+**The LLM baseline** gets one prompt per filing and must answer in JSON. An answer that cannot be read counts as predicting no label and stays in the results, because dropping it would flatter the score. Replies are recorded with a hash of the prompt, so that a comparison can be run again from the recordings without a key, and a recording made with another prompt is refused. Its recorded answers for the whole test split are committed.
 
-**The fine-tuned encoder** is ModernBERT-base. It reads 512 tokens: the start of the filing and its end. The choice against DeBERTa-v3-small is settled, on [measurements on Apple's GPU](../benchmarks/encoder-choice.md). Using DeBERTa instead would also need `sentencepiece` added to the dependencies.
+**The fine-tuned encoder** is ModernBERT-base. It reads 512 tokens: the start of the filing and its end. `predict --long-docs chunk` reads a long filing in windows instead. The choice against DeBERTa-v3-small is settled, on [measurements on Apple's GPU](../benchmarks/encoder-choice.md). Using DeBERTa instead would also need `sentencepiece` added to the dependencies.
 
 ## Scoring
 
@@ -117,5 +119,5 @@ The companies are chosen from today's largest, so companies that have since disa
 | Parquet files between the parts | Each part can be run and tested alone |
 | Small encoder | It has to train on a laptop and answer quickly on a CPU |
 | CPU build of torch on Linux | CI has no GPU, and the default build downloads gigabytes of unused libraries |
-| Weights loaded from safetensors only | Loading a pickle can run code |
+| Weights loaded from safetensors or ONNX files only | Loading a pickle can run code |
 | Tests use fixtures, a tiny model and recorded replies | They run with no network and no key |
