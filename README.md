@@ -48,7 +48,7 @@ Here the encoder is still ahead of TF-IDF, by 0.062 (0.016 to 0.108) on macro F1
 
 ### Speed, memory and cost
 
-<!-- from-reports:speed 1c2916a4d3fe -->
+<!-- from-reports:speed 5b53fe1466b2 -->
 | Model | Median time for one filing | Filings a second, batches of 32 | API cost per 1,000 |
 | --- | --- | --- | --- |
 | TF-IDF baseline | not measured yet | not measured yet | no API fee |
@@ -58,8 +58,8 @@ Here the encoder is still ahead of TF-IDF, by 0.062 (0.016 to 0.108) on macro F1
 Memory used while serving: not measured yet.
 
 The LLM's cost ($20.84 for the whole test split) is what the same tokens would cost at API prices, not money paid. It leaves out the tokens its command-line client adds. No speed is claimed for it.
-<!-- gap: speed of the fine-tuned model -->
 <!-- gap: speed of the TF-IDF baseline -->
+<!-- gap: speed of the fine-tuned model -->
 <!-- gap: memory used while serving -->
 <!-- /from-reports -->
 

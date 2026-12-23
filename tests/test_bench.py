@@ -3,12 +3,18 @@
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 import pytest
 
-from filing_nlp import bench, cli
+from filing_nlp import bench, cli, schemas
 from filing_nlp.interfaces import StubPredictor
+from filing_nlp.models import finetune, tfidf
+from filing_nlp.serve.api import MAX_BODY_BYTES
+from filing_nlp.serve.classify import MAX_ITEMS
+
+TINY_MODEL = Path(__file__).parent / "fixtures" / "tiny_model"
 
 
 class FakeClock:
@@ -175,3 +181,135 @@ def test_an_empty_corpus_is_an_error_not_a_crash(
 
     assert cli.main(["bench", "--model", "stub", "--corpus", str(path)]) == 1
     assert "no filings" in capsys.readouterr().err
+
+
+# --- the TF-IDF baseline --------------------------------------------------------------------
+
+
+def report_in(folder: Path) -> dict[str, Any]:
+    [path] = folder.glob("bench-*.json")
+    report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    assert path.name == f"bench-{report['model_version']}-{report['device']}.json"
+    return report
+
+
+def bench_line(model: str, corpus: Path, out: Path, *extra: str) -> int:
+    line = ["bench", "--model", model, "--corpus", str(corpus), "--out", str(out)]
+    return cli.main([*line, "--batch-size", "4", *extra])
+
+
+def test_the_baseline_is_timed_on_the_same_filings(corpus_path: Path, tmp_path: Path) -> None:
+    assert bench_line("tfidf", corpus_path, tmp_path / "tfidf") == 0
+    assert bench_line("stub", corpus_path, tmp_path / "stub") == 0
+
+    baseline, stub = report_in(tmp_path / "tfidf"), report_in(tmp_path / "stub")
+    # The version of the predictions that are scored, so the two can be put side by side.
+    assert baseline["model_version"] == tfidf.fit(schemas.read_corpus(corpus_path)).version
+    assert baseline["text_characters"] == stub["text_characters"]
+    assert baseline["results"][0]["calls"] == stub["results"][0]["calls"]
+    assert "peak_memory_bytes" not in baseline  # `serve` does not serve it
+    assert "peak_memory_scope" not in baseline
+
+
+def test_the_baseline_runs_on_the_cpu_only(
+    corpus_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert bench_line("tfidf", corpus_path, tmp_path, "--device", "mps") == 1
+    assert "CPU" in capsys.readouterr().err
+
+
+def test_a_corpus_the_baseline_cannot_learn_from_is_an_error(
+    corpus_df: pl.DataFrame, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "corpus.parquet"
+    schemas.write_corpus(corpus_df.filter(pl.col("split") == "test"), path)
+
+    assert bench_line("tfidf", path, tmp_path) == 1
+    assert "train" in capsys.readouterr().err
+
+
+# --- memory while serving -------------------------------------------------------------------
+
+
+def test_the_memory_of_a_real_server_is_measured(corpus_path: Path, tmp_path: Path) -> None:
+    assert bench_line("stub", corpus_path, tmp_path) == 0
+
+    report = report_in(tmp_path)
+    assert report["peak_memory_bytes"] > 20_000_000  # no Python server is smaller
+    assert report["peak_memory_scope"].startswith("serving process, peak resident memory")
+
+
+def test_a_loaded_model_is_in_the_memory_figure(corpus_path: Path, tmp_path: Path) -> None:
+    model = tmp_path / "model"
+    config = finetune.TrainConfig(
+        base_model=str(TINY_MODEL),
+        corpus=str(corpus_path),
+        out=str(model),
+        device="cpu",
+        max_steps=1,
+    )
+    finetune.train(config, schemas.read_corpus(corpus_path), "0" * 64, model)
+    texts = schemas.read_corpus(corpus_path)["text"].to_list()[:4]
+
+    loaded = bench.serving_memory(str(model), "cpu", texts)
+    empty = bench.serving_memory("stub", "cpu", texts)
+
+    assert loaded["peak_memory_bytes"] > empty["peak_memory_bytes"] + 50_000_000
+
+
+def test_requests_stay_within_what_the_api_takes() -> None:
+    texts = ["a" * 40_000] * 40 + ["b" * 60_000, "short"]
+
+    requests = bench.request_batches(texts)
+
+    assert sum(len(batch) for batch in requests) == 41  # the one over the limit is left out
+    for batch in requests:
+        assert len(batch) <= MAX_ITEMS
+        assert len(json.dumps({"texts": batch}).encode()) <= MAX_BODY_BYTES
+
+
+def test_a_server_that_does_not_start_keeps_the_times(
+    corpus_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def broken(model: str, device: str, texts: list[str]) -> dict[str, Any]:
+        raise bench.MemoryNotMeasured("the server ended before it answered")
+
+    monkeypatch.setattr(bench, "serving_memory", broken)
+
+    assert bench_line("stub", corpus_path, tmp_path) == 1
+
+    assert "peak_memory_bytes" not in report_in(tmp_path)
+    assert report_in(tmp_path)["results"]
+    assert "before it answered" in capsys.readouterr().err
+
+
+def test_a_server_that_cannot_load_its_model_says_why(tmp_path: Path) -> None:
+    with pytest.raises(bench.MemoryNotMeasured, match="no-model"):
+        bench.serving_memory(str(tmp_path / "no-model"), "cpu", ["text"])
+
+
+def test_the_load_is_read_before_the_benchmark_adds_to_it(
+    corpus_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fitting the baseline is work of our own, which must not make the machine look busy."""
+    order: list[str] = []
+    real_fit = tfidf.fit
+
+    def fit(corpus: pl.DataFrame) -> tfidf.TfidfBaseline:
+        order.append("fit")
+        return real_fit(corpus)
+
+    def load() -> tuple[float, float, float]:
+        order.append("load")
+        return (0.0, 0.0, 0.0) if order == ["load"] else (99.0, 99.0, 99.0)
+
+    monkeypatch.setattr(tfidf, "fit", fit)
+    monkeypatch.setattr(bench.os, "getloadavg", load)
+
+    assert bench_line("tfidf", corpus_path, tmp_path) == 0
+
+    assert order[:2] == ["load", "fit"]
+    assert report_in(tmp_path)["busy"] is False
