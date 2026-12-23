@@ -75,7 +75,7 @@ def decode_html(content: bytes) -> str:
 def html_to_text(html: str) -> str:
     """Visible text with one line per paragraph or table row."""
     root = LexborHTMLParser(html).root
-    return _tidy_lines(_text(root, 0)) if root is not None else ""
+    return tidy_lines(_text(root, 0)) if root is not None else ""
 
 
 def _text(node: LexborNode, depth: int) -> str:
@@ -94,7 +94,7 @@ def _text(node: LexborNode, depth: int) -> str:
         return "\n" + unescape(node.text(deep=True)) + "\n"
     parts = [_text(child, depth + 1) for child in node.iter(include_text=True)]
     if tag == "tr":
-        cells = [cell for part in parts if (cell := _tidy_lines(part))]
+        cells = [cell for part in parts if (cell := tidy_lines(part))]
         # A row of data belongs on one line. A row that only places paragraphs doesn't.
         separator = "\n" if any("\n" in cell for cell in cells) else " "
         return "\n" + separator.join(cells) + "\n"
@@ -104,7 +104,7 @@ def _text(node: LexborNode, depth: int) -> str:
     return f"\n{text}\n" if tag in _BLOCKS else text
 
 
-def _tidy_lines(text: str) -> str:
+def tidy_lines(text: str) -> str:
     text = _INVISIBLE.sub("", text)
     lines = (re.sub(r"\s+", " ", line).strip() for line in text.split("\n"))
     return "\n".join(line for line in lines if line)
@@ -525,7 +525,7 @@ def clean_text(text: str) -> str:
     """Remove a filing's frame and everything that names its items. Safe to use twice."""
     lines = [
         part
-        for line in _join_split_headings(_tidy_lines(text).split("\n"))
+        for line in _join_split_headings(tidy_lines(text).split("\n"))
         for part in _split_glued_headings(line)
         if part and not _CONTENTS.fullmatch(part)
     ]
