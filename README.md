@@ -163,7 +163,7 @@ The intervals for macro and micro F1 are in [Results](#results). Single labels h
 
 ## Install and check
 
-You need git and [uv](https://docs.astral.sh/uv/). uv fetches Python 3.12 if it is missing.
+You need git, [uv](https://docs.astral.sh/uv/) and an Apple-silicon Mac or Linux; the lock file covers no other system. uv fetches Python 3.12 if it is missing.
 
 ```bash
 git clone https://github.com/broiisapro/filing-nlp.git
@@ -172,6 +172,12 @@ uv sync --frozen
 uv run ruff check . && uv run ruff format --check .
 uv run mypy filing_nlp
 uv run pytest -q
+```
+
+On an Apple-silicon Mac, uv can pick a Python built for Intel Macs, and `uv sync` then stops, saying that the platform is not compatible with the lock file. Ask for the Apple-silicon Python in place of the plain `uv sync` line:
+
+```bash
+uv sync --frozen --python cpython-3.12-macos-aarch64-none
 ```
 
 The tests use files committed to the repository. They need no network, no key and no model download.
