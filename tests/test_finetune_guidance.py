@@ -14,13 +14,13 @@ import yaml
 
 from filing_nlp.corpus.guidance import write_releases
 from filing_nlp.eval.guidance import load_labels
-from filing_nlp.labeling import gold
+from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS
 from filing_nlp.models import artifact, finetune, predict, read_training_info
 
 ROOT = Path(__file__).parents[1]
 TINY_MODEL = ROOT / "tests" / "fixtures" / "tiny_model"
-REAL_GOLD = ROOT / "data" / "labels" / "guidance_gold.sample.json"
+REAL_LIST = ROOT / "data" / "labels" / "guidance_test_releases.json"
 
 CUES = {
     "raised": "The board raised the outlook for the year.",
@@ -73,14 +73,17 @@ class Files:
     def __init__(self, folder: Path, rows: list[dict[str, Any]]) -> None:
         self.folder, self.rows = folder, rows
         self.releases, self.labels = folder / "guidance.parquet", folder / "silver.parquet"
-        self.gold, self.out = folder / "gold.sample.json", folder / "model-made-up"
+        self.test_releases, self.out = folder / "test_releases.json", folder / "model-made-up"
         write_releases(pl.DataFrame(rows), self.releases)
         labels_for([row for row in rows if row["split"] != "test"]).write_parquet(self.labels)
-        self.write_gold([row for row in rows if row["split"] == "test"])
+        self.write_test_releases([row for row in rows if row["split"] == "test"])
 
-    def write_gold(self, chosen: list[dict[str, Any]]) -> None:
-        listed = tuple(gold.Release(row["accession"], gold._sha256(row["text"])) for row in chosen)
-        gold.write_sample(gold.Sample("guidance", 13, listed), self.gold)
+    def write_test_releases(self, chosen: list[dict[str, Any]]) -> None:
+        listed = tuple(
+            release_list.Release(row["accession"], release_list.text_sha256(row["text"]))
+            for row in chosen
+        )
+        release_list.write_sample(release_list.Sample("guidance", 13, listed), self.test_releases)
 
     def train(self, **changes: Any) -> int:
         config = {
@@ -88,7 +91,7 @@ class Files:
             "base_model": str(TINY_MODEL),
             "corpus": str(self.releases),
             "labels": str(self.labels),
-            "gold": str(self.gold),
+            "test_releases": str(self.test_releases),
             "out": str(self.out),
             "device": "cpu",
             "learning_rate": 5e-3,
@@ -152,10 +155,10 @@ def test_a_small_run_goes_from_training_to_predictions(files: Files, tmp_path: P
     assert read is not None and len(read.answers) == 10
 
 
-def test_no_hand_labelled_release_is_trained_on(files: Files, texts_seen: list[str]) -> None:
+def test_no_listed_test_release_is_trained_on(files: Files, texts_seen: list[str]) -> None:
     """Even if the labels to train on hold some of them by mistake."""
     hidden = [files.rows[0], files.rows[7], files.rows[41]]
-    files.write_gold(hidden)
+    files.write_test_releases(hidden)
 
     assert files.train(max_steps=2) == 0
 
@@ -163,40 +166,40 @@ def test_no_hand_labelled_release_is_trained_on(files: Files, texts_seen: list[s
     assert not {row["text"] for row in hidden} & set(texts_seen)
     training = json.loads((files.out / "training.json").read_text())
     assert (training["training_filings"], training["validation_filings"]) == (38, 9)
-    assert training["left_out"]["hand_labelled"] == 3
+    assert training["left_out"]["test_releases"] == 3
 
 
 def test_none_of_the_releases_really_drawn_is_trained_on(tmp_path: Path) -> None:
-    real = gold.read_sample(REAL_GOLD).accessions
+    real = release_list.read_sample(REAL_LIST).accessions
     names = list(CUES)
     rows = [release(i, "train", names[i % 5], accession) for i, accession in enumerate(real)]
     rows += [release(1000 + i, "train", names[i % 5]) for i in range(20)]
-    data = finetune.guidance_examples(pl.DataFrame(rows), labels_for(rows), REAL_GOLD)
+    data = finetune.guidance_examples(pl.DataFrame(rows), labels_for(rows), REAL_LIST)
 
     assert len(real) == 300
     assert data.rows.height == 20
     assert not set(real) & set(data.rows["accession"])
 
 
-def test_a_copy_of_a_hand_labelled_text_is_left_out_too(files: Files) -> None:
+def test_a_copy_of_a_listed_text_is_left_out_too(files: Files) -> None:
     copy = {**files.rows[0], "accession": "0000000009-21-000009"}
-    files.write_gold([files.rows[0]])
+    files.write_test_releases([files.rows[0]])
     rows = [copy, files.rows[0], *files.rows[1:5]]
 
-    data = finetune.guidance_examples(pl.DataFrame(rows), labels_for(rows), files.gold)
+    data = finetune.guidance_examples(pl.DataFrame(rows), labels_for(rows), files.test_releases)
 
     assert data.rows["accession"].to_list() == [row["accession"] for row in files.rows[1:5]]
-    assert data.left_out == {"hand_labelled": 2, "no_label": 0}
+    assert data.left_out == {"test_releases": 2, "no_label": 0}
 
 
-def test_refuses_to_train_without_the_list_of_hand_labelled_releases(
+def test_refuses_to_train_without_the_list_of_test_releases(
     files: Files, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    files.gold.unlink()
+    files.test_releases.unlink()
 
     assert files.train() == 1
 
-    assert "gold.sample.json" in capsys.readouterr().err
+    assert "test_releases.json" in capsys.readouterr().err
     assert not files.out.exists()
 
 
@@ -204,10 +207,10 @@ def test_a_release_without_a_readable_label_is_left_out(files: Files) -> None:
     rows = files.rows[:5]
     labels = labels_for(rows, label=["raised", None, "none", "lowered", None])
 
-    data = finetune.guidance_examples(pl.DataFrame(rows), labels, files.gold)
+    data = finetune.guidance_examples(pl.DataFrame(rows), labels, files.test_releases)
 
     assert data.rows["label"].to_list() == ["raised", "none", "lowered"]
-    assert data.left_out == {"hand_labelled": 0, "no_label": 2}
+    assert data.left_out == {"test_releases": 0, "no_label": 2}
 
 
 @pytest.mark.parametrize(
@@ -224,15 +227,17 @@ def test_a_release_without_a_readable_label_is_left_out(files: Files) -> None:
 def test_refuses_labels_that_do_not_fit(files: Files, changes: Any, message: str) -> None:
     rows = files.rows[:5]
     with pytest.raises(ValueError, match=message):
-        finetune.guidance_examples(pl.DataFrame(rows), labels_for(rows, **changes), files.gold)
+        finetune.guidance_examples(
+            pl.DataFrame(rows), labels_for(rows, **changes), files.test_releases
+        )
 
 
 def test_refuses_a_test_release_even_if_the_labels_call_it_training(files: Files) -> None:
     rows = files.rows[-5:]
-    files.write_gold(files.rows[:1])
+    files.write_test_releases(files.rows[:1])
     labels = labels_for(rows, split=["train"] * 5)
     with pytest.raises(ValueError, match="split"):
-        finetune.guidance_examples(pl.DataFrame(rows), labels, files.gold)
+        finetune.guidance_examples(pl.DataFrame(rows), labels, files.test_releases)
 
 
 @pytest.mark.parametrize(
@@ -249,7 +254,7 @@ def test_labels_count_as_made_up_unless_a_model_really_gave_them(
 ) -> None:
     rows = files.rows[:5]
     labels = labels_for(rows, model=[model] * 5, model_version=[version] * 5)
-    data = finetune.guidance_examples(pl.DataFrame(rows), labels, files.gold)
+    data = finetune.guidance_examples(pl.DataFrame(rows), labels, files.test_releases)
     assert data.made_up is made_up
 
 
@@ -288,7 +293,12 @@ def test_the_folder_says_how_the_model_was_made(files: Files) -> None:
 
     info = read_training_info(files.out).model_dump()
     assert info["task"] == "guidance"
-    assert len(info["corpus_hash"]) == len(info["labels_hash"]) == len(info["gold_hash"]) == 64
+    assert (
+        len(info["corpus_hash"])
+        == len(info["labels_hash"])
+        == len(info["test_releases_hash"])
+        == 64
+    )
     assert info["excerpt"]["max_pieces"] == finetune.TrainConfig.model_fields["max_pieces"].default
     assert json.loads((files.out / "labels.json").read_text()) == list(LABELS)
 
@@ -341,7 +351,7 @@ def test_the_two_kinds_of_model_are_not_mixed_up(
 
 @pytest.mark.parametrize("task", ["events", "guidance"])
 def test_probabilities_add_up_to_one_only_when_there_is_one_label(task: str) -> None:
-    changes = {"labels": "x", "gold": "x"} if task == "guidance" else {}
+    changes = {"labels": "x", "test_releases": "x"} if task == "guidance" else {}
     config = finetune.TrainConfig.model_validate(
         {"task": task, "base_model": str(TINY_MODEL), "corpus": "x", "out": "x", **changes}
     )
@@ -374,5 +384,5 @@ def test_refuses_a_config_that_does_not_fit_the_task(files: Files, changes: Any)
 def test_the_committed_config_is_valid() -> None:
     config = finetune.load_config(ROOT / "configs" / "train-guidance.yaml")
     assert config.task == "guidance"
-    assert config.gold is not None and (ROOT / config.gold) == REAL_GOLD
+    assert config.test_releases is not None and (ROOT / config.test_releases) == REAL_LIST
     assert config.max_tokens > config.max_pieces

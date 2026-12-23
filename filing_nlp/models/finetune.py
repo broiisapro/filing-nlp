@@ -4,7 +4,7 @@ Only train and validation rows are ever looked at: validation decides when to st
 where each label's threshold is.
 
 With `task: guidance` the corpus is the press releases, and their labels come from a file of
-silver labels. No release of the hand-labelled set is ever trained on, whatever that file says.
+silver labels. No listed test release is ever trained on, whatever that file says.
 """
 
 import argparse
@@ -32,7 +32,7 @@ from filing_nlp.corpus.guidance import read_releases
 from filing_nlp.eval import metrics
 from filing_nlp.eval.rows import label_matrix
 from filing_nlp.eval.thresholds import tune_thresholds
-from filing_nlp.labeling import gold
+from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS as GUIDANCE_LABELS
 from filing_nlp.llm import silver
 from filing_nlp.models import artifact, predict
@@ -49,7 +49,7 @@ class TrainConfig(BaseModel):
     base_revision: str | None = None  # the full commit; required for a hub name
     corpus: str
     labels: str | None = None  # for guidance: the file with the labels to learn from
-    gold: str | None = None  # for guidance: the list of hand-labelled releases to leave out
+    test_releases: str | None = None  # for guidance: the list of releases to leave out
     out: str
     device: Literal["mps", "cpu"] | None = None  # None: MPS where there is one
     seed: int = 13
@@ -77,11 +77,11 @@ class TrainConfig(BaseModel):
 
     @model_validator(mode="after")
     def _fits_the_task(self) -> Self:
-        given = [name for name in ("labels", "gold") if getattr(self, name) is not None]
+        given = [name for name in ("labels", "test_releases") if getattr(self, name) is not None]
         if self.task == "events" and given:
             raise ValueError(f"{' and '.join(given)}: only for the guidance task")
         if self.task == "guidance" and len(given) < 2:
-            raise ValueError("the guidance task needs labels and gold")
+            raise ValueError("the guidance task needs labels and test_releases")
         if self.head_pieces >= self.max_pieces:
             raise ValueError("head_pieces must be below max_pieces")
         return self
@@ -189,13 +189,13 @@ def event_examples(corpus: pl.DataFrame) -> Examples:
 
 
 def guidance_examples(
-    releases: pl.DataFrame, labels: pl.DataFrame, gold_list: Path | str
+    releases: pl.DataFrame, labels: pl.DataFrame, test_releases: Path | str
 ) -> Examples:
-    """Press releases joined with their silver labels, without any that is labelled by hand.
+    """Press releases joined with their silver labels, without the listed test releases.
 
-    Hand-labelled releases are found by accession number, and by text in case one was filed twice.
+    Those are found by accession number, and by text in case one was filed twice.
     """
-    by_hand = gold.read_sample(Path(gold_list))
+    listed = release_list.read_sample(Path(test_releases))
     wanted = {"accession", "model", "model_version", "split", "label"}
     if set(labels.columns) != wanted:
         raise ValueError(f"labels: expected the columns {', '.join(sorted(wanted))}")
@@ -220,9 +220,9 @@ def guidance_examples(
     ):
         raise ValueError("labels: the split must be train or validation, as in the corpus")
 
-    texts = {release.text_sha256 for release in by_hand.releases}
+    texts = {release.text_sha256 for release in listed.releases}
     hashes = [hashlib.sha256(text.encode()).hexdigest() for text in rows["text"]]
-    held_back = pl.col("accession").is_in(by_hand.accessions) | pl.Series(
+    held_back = pl.col("accession").is_in(listed.accessions) | pl.Series(
         [found in texts for found in hashes], dtype=pl.Boolean
     )
     usable = rows.filter(~held_back)
@@ -233,7 +233,7 @@ def guidance_examples(
         keys=list(GUIDANCE_LABELS),
         truth=np.array([[label == key for key in GUIDANCE_LABELS] for label in chosen], dtype=bool),
         left_out={
-            "hand_labelled": rows.height - usable.height,
+            "test_releases": rows.height - usable.height,
             "no_label": usable.height - readable.height,
         },
         made_up=model != silver.MODEL_NAME or not _GIVEN_BY_A_MODEL.fullmatch(version),
@@ -245,9 +245,9 @@ def _guidance(
     config: TrainConfig, releases: pl.DataFrame, out: Path | str
 ) -> tuple[Examples, dict[str, Any]]:
     """What to learn from, with long releases cut, and what training.json says about it."""
-    if config.labels is None or config.gold is None:  # refused by the config already
-        raise ValueError("the guidance task needs labels and gold")
-    data = guidance_examples(releases, pl.read_parquet(config.labels), config.gold)
+    if config.labels is None or config.test_releases is None:  # refused by the config already
+        raise ValueError("the guidance task needs labels and test_releases")
+    data = guidance_examples(releases, pl.read_parquet(config.labels), config.test_releases)
     if data.made_up and predict.MADE_UP not in Path(out).name:
         raise ValueError(
             f"these labels are made up: the name of the model folder must have {predict.MADE_UP!r} "
@@ -266,7 +266,7 @@ def _guidance(
         "made_up_labels": data.made_up,
         "labels_version": data.labels_version,
         "labels_hash": schemas.file_sha256(config.labels),
-        "gold_hash": schemas.file_sha256(config.gold),
+        "test_releases_hash": schemas.file_sha256(config.test_releases),
         "left_out": data.left_out,
         "excerpt": excerpt,
     }
@@ -410,7 +410,7 @@ def train(
         "validation_filings": len(check_ids),
         "torch": torch.__version__,
         "transformers": transformers.__version__,
-        "config": config.model_dump(exclude={"corpus", "labels", "gold", "out"}),
+        "config": config.model_dump(exclude={"corpus", "labels", "test_releases", "out"}),
         "history": history,
         "losses": losses,
         **details,
