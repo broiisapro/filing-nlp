@@ -1,6 +1,7 @@
 """Stands in for a command-line client in tests: `client.py PLAN SYSTEM`, text on stdin.
 
 PLAN is a JSON file that says how to reply. Each call is logged beside it.
+`answers` is a list of [text, answer] pairs: the first whose text is in the input wins.
 """
 
 import json
@@ -33,10 +34,14 @@ def main() -> int:
         return plan.get("exit", 0)
     failing = plan.get("fail_on")
     failed = failing is not None and failing in said
+    answer = next(
+        (given for text, given in plan.get("answers", []) if text in said),
+        plan.get("answer", '{"labels": ["other"]}'),
+    )
     reply = {
         "is_error": failed,
         "api_error_status": plan.get("status") if failed else None,
-        "result": plan["problem"] if failed else plan.get("answer", '{"labels": ["other"]}'),
+        "result": plan["problem"] if failed else answer,
         "usage": {
             "input_tokens": 2,
             "cache_creation_input_tokens": 600,
