@@ -27,6 +27,10 @@ def _with_interval(value: Mapping[str, float]) -> str:
     return f"{value['value']:.3f} ({value['low']:.3f} to {value['high']:.3f})"
 
 
+def _filings(number: int) -> str:
+    return f"{number:,} {'filing' if number == 1 else 'filings'}"
+
+
 def _signed(value: float) -> str:
     text = f"{value:+.3f}"
     return "0.000" if float(text) == 0 else text
@@ -97,11 +101,23 @@ def render(
     """`reports` holds every model asked for, None for one without predictions."""
     scored = {name: report for name, report in reports.items() if report is not None}
     first = next(iter(scored.values()))
-    split, limit = first["split"], first["limit"]
-    part = f"first {limit} {'filing' if limit == 1 else 'filings'} of the " if limit else ""
-    lines = [f"# Model comparison on the {part}{split} split", ""]
+    split, limit, sample = first["split"], first["limit"], first["sample"]
+    part = "the "
+    if limit:
+        part = f"the first {_filings(limit)} of the "
+    elif sample:
+        part = f"a sample of {_filings(sample['filings'])} of the "
+    lines = [f"# Model comparison on {part}{split} split", ""]
     if limit:
         lines += ["**Not a full run.** The scores leave out the rest of the split.", ""]
+    elif sample:
+        lines += [
+            f"**A sample, not a full run.** Every model is scored on the same filings: the "
+            f"{sample['filings']:,} of {sample['of']:,} filings that `{sample['chosen_by']}` has "
+            "answers for. The intervals cover the chance in drawing a random sample. They don't "
+            "cover a sample picked in a way that favours some kinds of filing.",
+            "",
+        ]
     if first["practice"]:
         lines += [
             "**Practice run.** These are the few filings kept with the code for tests. "
@@ -123,7 +139,7 @@ def render(
     for group, title in GROUPS.items():
         lines += [f"## {title}", ""]
         if first[group] is None:
-            lines += ["None among these filings." if limit else "None in this split.", ""]
+            lines += ["None among these filings." if limit or sample else "None in this split.", ""]
             continue
         if group == "unseen_companies":
             lines += ["Only companies that have no filing in the training data.", ""]
