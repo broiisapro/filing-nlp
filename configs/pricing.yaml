@@ -1,9 +1,12 @@
 # The price of the LLM baseline, in US dollars per million tokens. Fill all of it in from
 # the provider's pricing page, or leave it empty: a price without a source and a date is
 # refused. `filing-nlp cost` then says "price not set".
+# These are the peak rates, so a cost worked out from them is not too low. Off-peak rates are
+# half: peak is 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday, except Chinese public
+# holidays. Input the provider has cached is billed far lower and is not counted apart here.
 llm_baseline:
-  model: # the name the provider reports in its replies
-  input_usd_per_million:
-  output_usd_per_million:
-  source: # address of the pricing page
-  checked_on: # YYYY-MM-DD
+  model: deepseek-flash # the name the provider reports in its replies
+  input_usd_per_million: 0.30
+  output_usd_per_million: 1.20
+  source: https://api-docs.deepseek.com/quick_start/pricing
+  checked_on: 2026-12-22

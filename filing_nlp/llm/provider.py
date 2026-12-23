@@ -34,6 +34,7 @@ LONGEST_WAIT = 60.0
 _HIDE_FROM = 8  # shorter header values are not secrets, and hiding them would garble text
 _HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
 _OWN_HEADERS = frozenset({"authorization", "user-agent", "content-type", "content-length", "host"})
+_OWN_FIELDS = frozenset({"model", "messages", "temperature", "max_tokens", "response_format"})
 
 logger = logging.getLogger(__name__)
 
@@ -167,10 +168,14 @@ class LiveProvider:
         timeout: float = 60.0,
         attempts: int = 4,
         reply_cap: int = 1024,  # the most the model may write back, so a call has a top price
+        extra_body: Mapping[str, Any] | None = None,  # further fields of the request
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if type(max_calls) is not int or max_calls < 1:
             raise ValueError("max_calls must be a whole number of at least 1")
+        if taken := sorted(_OWN_FIELDS & set(extra_body or {})):
+            raise ValueError(f"extra_body may not set {', '.join(taken)}")
+        self._extra_body = dict(extra_body or {})
         self.settings = settings
         self.max_calls = max_calls
         self.calls = 0
@@ -203,6 +208,7 @@ class LiveProvider:
         self, messages: list[Message], response_format: dict[str, Any] | None = None
     ) -> Completion:
         body: dict[str, Any] = {
+            **self._extra_body,
             "model": self.settings.model,
             "messages": messages,
             "temperature": 0,

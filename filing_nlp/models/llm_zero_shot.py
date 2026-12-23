@@ -76,6 +76,7 @@ class Prompt:
     cut_note: str
     max_pieces: int
     tail_pieces: int
+    request: dict[str, Any]  # further request fields, which change what comes back
 
     @property
     def hash(self) -> str:
@@ -87,8 +88,9 @@ class Prompt:
             self.tail_pieces,
             _PIECE.pattern,
             RESPONSE_FORMAT,
+            self.request,
         ]
-        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
     def messages(self, text: str) -> tuple[list[Message], bool]:
         """The messages for one filing, and whether its text had to be cut."""
@@ -117,6 +119,7 @@ def load_prompt(path: Path | None = None) -> Prompt:
         cut_note=content["cut_note"],
         max_pieces=content["max_pieces"],
         tail_pieces=content["tail_pieces"],
+        request=content["request"],
     )
 
 
@@ -291,7 +294,7 @@ def _live(filings: list[_Filing], folder: Path, prompt: Prompt, max_calls: int) 
 
     if len(todo) > max_calls:
         print(f"{len(todo)} filings need a call and the limit is {max_calls}", file=sys.stderr)
-    provider = LiveProvider(LiveSettings.from_env(), max_calls=max_calls)
+    provider = LiveProvider(LiveSettings.from_env(), max_calls=max_calls, extra_body=prompt.request)
     try:
         live = _Run(prompt, provider, RecordingWriter(folder, prompt.hash), models)
         live.ask_all(todo)
@@ -391,6 +394,8 @@ def _run(args: argparse.Namespace, say: Callable[[str], None]) -> None:
         replies = [mock.complete(filing.messages, RESPONSE_FORMAT).text for filing in filings]
         version = _version("llm-mock", prompt.hash)
         say("Mock mode: these answers come from no model.")
+        sent = sum(len(message["content"]) for filing in filings for message in filing.messages)
+        say(f"A live run over these filings makes {len(filings):,} calls with {sent:,} characters")
     else:
         if args.mode == "live":
             calls, refused = _live(filings, folder, prompt, args.max_calls)
