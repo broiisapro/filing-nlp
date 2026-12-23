@@ -120,6 +120,6 @@ With `--offline`, `fetch` ignores `--universe` and `--out`. Both commands also a
 - **Survivor bias.** The list was made on 2026-12-22 from large companies of that day. Many that shrank, merged or closed since 2019 are missing.
 - **Repeats are matched exactly on letters.** A changed word makes a new text. Repeats within one split stay.
 - **Saved lists are not refreshed.** To see newer filings, use a new folder. Filings after 2025 are outside the splits anyway.
-- **`--limit` is for trials.** A `fetch --limit` trial keeps the longer company list of a folder that already has one. In a new folder, a later build covers only the trial's companies. `build-corpus --limit N` writes its small corpus over any `corpus.parquet` in `--out`.
+- **`--limit` is for trials.** A `fetch --limit` trial keeps the longer company list of a folder that already has one. In a new folder, a later build covers only the trial's companies. `build-corpus --limit N` exits 2 when `--out` already holds a `corpus.parquet`.
 - **Watch `--out`.** `build-corpus --offline` exits 2 when `--out` holds fetched filings. In any other folder, the default `data` included, it writes the test corpus over `corpus.parquet`. A failed build leaves any older file there.
 - **Unix-like systems only.** The download cache uses `fcntl`.

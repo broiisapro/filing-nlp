@@ -85,6 +85,11 @@ def test_values_and_defaults() -> None:
     assert (train.config, train.corpus, train.out) == ("configs/train.yaml", None, None)
 
 
+def test_eval_can_score_on_the_filings_one_model_answered() -> None:
+    assert parse("eval --models tfidf,llm").sample_from is None
+    assert parse("eval --models tfidf,llm --sample-from llm").sample_from == "llm"
+
+
 def test_splits_match_the_schema() -> None:
     assert cli.SPLITS == schemas.SPLITS
 

@@ -80,7 +80,7 @@ Three further uses need more than a fresh clone has. `train` needs `data/corpus.
 |---|---|
 | `train` | `--config` (`configs/train.yaml`); `--corpus`, `--out`, `--device`, `--seed` and `--limit` override it. `--limit` applies to each of train and validation |
 | `predict` | `--model`, `--out` (both required); `--corpus` (`data/corpus.parquet`); `--split` `train`, `validation`, `test` or `all` (`test`); `--device`; `--limit`; `--long-docs` (only `head-tail` works) |
-| `predict-llm` | `--out` (required); `--corpus`; `--split` (`test`; no `all`); `--mode` (`recorded`); `--max-calls` (required for `live`); `--recordings` (`recordings/events`); `--limit`; `--task` (only `events` works) |
+| `predict-llm` | `--out` (required); `--corpus`; `--split` (`test`; no `all`); `--mode` (`recorded`); `--max-calls` (required for `live`); `--recordings` (`recordings/events`); `--limit` takes a sample spread like the split, not its first filings (`--seed` picks another); `--task` (only `events` works) |
 | `cost` | `--corpus`; `--recordings` (`recordings/events`); `--pricing` (`configs/pricing.yaml`); `--out` (`reports`); `--limit` |
 
 ### The model folder
