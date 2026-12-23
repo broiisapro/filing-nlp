@@ -1,0 +1,47 @@
+# The prompt for the silver labels of the guidance task. Changing anything here makes
+# recorded answers unusable: they are replayed only under the prompt that got them.
+# Try changes on releases from before 2024 only, never on ones that could be labelled by hand.
+
+# A long release keeps its start and the passages about the outlook. Length is counted in
+# words and punctuation marks, with a long word counted once per 8 letters.
+max_pieces: 4000
+head_pieces: 900
+cut_note: "[... part of the release was left out to fit ...]"
+# Passages with the first words are kept first, then the second, then the third, for as
+# long as there is room. "raised" and "lower" also turn up in talk of results, so they wait.
+passages:
+  - 'outlook|guidance'
+  - 'reaffirm|reiterat|rais(e|es|ed|ing)|lower(s|ed|ing)?|withdr[ae]w'
+  - 'expect|anticipat|forecast|project|full[- ]year|fiscal (year )?20[0-9]{2}'
+context_lines: 8
+
+# Further fields sent with every request. With thinking on, which is some models' default,
+# the reasoning is billed and can use up the reply limit before an answer is written.
+request:
+  thinking:
+    type: disabled
+
+system: |
+  You label the press release with which a company reports its results. Say what the release
+  does to the company's own forecast of its future results, also called guidance or outlook.
+
+  Labels:
+  raised: the company raises a forecast it gave before.
+  lowered: the company lowers a forecast it gave before.
+  maintained: the company confirms or repeats a forecast it gave before, without changing it.
+  initiated: the company gives a forecast for a period for the first time.
+  none: the release gives no forecast, or only withdraws one.
+  A range that is narrowed or widened counts by its midpoint.
+
+  Only the company's own figures or ranges for a period not yet ended count. Results already
+  achieved, general optimism and the legal notice about forward-looking statements do not.
+  If some figures are raised and others lowered, go by earnings per share, or by revenue
+  when no earnings forecast is given.
+  Parts of a long release may be left out.
+  Answer with one JSON object and nothing else:
+  {"label": "<raised|lowered|maintained|initiated|none>"}
+
+# {text} is replaced by the release.
+user: |
+  Press release:
+  {text}

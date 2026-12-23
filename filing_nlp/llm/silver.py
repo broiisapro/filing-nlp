@@ -1,0 +1,256 @@
+"""`filing-nlp predict-llm --task guidance`: silver labels for the guidance task.
+
+One label for each of up to 3,000 press releases, to train on. The releases come from before
+2024: the later ones are what the hand-labelled set is drawn from, and a model must not be
+trained on what it is scored on. `--limit N` asks for that many releases instead.
+
+Modes, recordings and `--max-calls` work as for the 8-K task, with one difference: answers
+are not taken from the command in `LLM_COMMAND`. Training on a model's answers needs a
+provider whose terms allow it, set up with `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from filing_nlp.cli import CORPUS
+from filing_nlp.corpus.guidance import GUIDANCE_NAME, read_releases
+from filing_nlp.interfaces import Message
+from filing_nlp.llm.provider import COMMAND_VAR, MockProvider
+from filing_nlp.llm.recordings import Recordings
+from filing_nlp.models.llm_zero_shot import (
+    RESPONSE_FORMAT,
+    Filing,
+    Stop,
+    live,
+    one_model,
+    replay,
+    unanswered,
+    version_name,
+)
+
+LABELS = ("raised", "lowered", "maintained", "initiated", "none")
+MODEL_NAME = "llm-silver"
+SAMPLE = 3000
+# Releases from this year on are what the hand-labelled set may be drawn from.
+GOLD_FROM_YEAR = 2024
+PROMPT_PATH = Path(__file__).resolve().parents[2] / "configs" / "prompts" / "guidance.yaml"
+DEFAULT_FOLDER = Path("recordings") / "guidance"
+MOCK_REPLY = '{"label": "none"}'
+
+_PIECE = re.compile(r"\w{1,8}|[^\w\s]")
+_FENCE = re.compile(r"\A```[a-z]*\s*(.*?)\s*```\Z", re.DOTALL)
+
+
+def count_pieces(text: str) -> int:
+    return len(_PIECE.findall(text))
+
+
+def _first_pieces(text: str, size: int) -> str:
+    for number, piece in enumerate(_PIECE.finditer(text)):
+        if number == size:
+            return text[: piece.start()].rstrip()
+    return text
+
+
+@dataclass(frozen=True)
+class Prompt:
+    system: str
+    user: str
+    cut_note: str
+    max_pieces: int
+    head_pieces: int
+    passages: list[str]  # patterns, the most telling first
+    context_lines: int
+    request: dict[str, Any]
+
+    @property
+    def hash(self) -> str:
+        parts = [
+            self.system,
+            self.user,
+            self.cut_note,
+            self.max_pieces,
+            self.head_pieces,
+            self.passages,
+            self.context_lines,
+            _PIECE.pattern,
+            RESPONSE_FORMAT,
+            self.request,
+        ]
+        return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+    def excerpt(self, text: str) -> tuple[str, bool]:
+        """The start of a long release and the passages about its outlook, in their order."""
+        if count_pieces(text) <= self.max_pieces:
+            return text, False
+        lines = text.split("\n")
+        sizes = [count_pieces(line) for line in lines]
+        kept: dict[int, str] = {}
+        room = self.max_pieces
+
+        def keep(number: int, limit: int) -> int:
+            """Add one line, or the part of it that fits. Returns the pieces it took."""
+            if number in kept or limit <= 0:
+                return 0
+            kept[number] = _first_pieces(lines[number], limit)
+            return min(sizes[number], limit)
+
+        head = self.head_pieces
+        for number in range(len(lines)):
+            if head <= 0:
+                break
+            taken = keep(number, head)
+            head -= taken
+            room -= taken
+        for pattern in self.passages:
+            found = re.compile(pattern, re.IGNORECASE)
+            for hit, line in enumerate(lines):
+                if room <= 0 or not found.search(line):
+                    continue
+                # The line that was found comes first, so that it is kept when room runs out.
+                after = range(hit, min(hit + self.context_lines + 1, len(lines)))
+                for number in (*after, *range(max(hit - 2, 0), hit)):
+                    room -= keep(number, room)
+
+        parts: list[str] = []
+        previous = -1
+        for number in sorted(kept):
+            if number != previous + 1:
+                parts.append(self.cut_note)
+            parts.append(kept[number])
+            previous = number
+        if previous != len(lines) - 1 or kept[previous] != lines[previous]:
+            parts.append(self.cut_note)
+        return "\n".join(parts), True
+
+    def messages(self, text: str) -> tuple[list[Message], bool]:
+        """The messages for one release, and whether it had to be cut."""
+        text, cut = self.excerpt(text)
+        messages: list[Message] = [
+            {"role": "system", "content": self.system},
+            {"role": "user", "content": self.user.replace("{text}", text)},
+        ]
+        return messages, cut
+
+
+def load_prompt(path: Path | None = None) -> Prompt:
+    return Prompt(**yaml.safe_load((path or PROMPT_PATH).read_text(encoding="utf-8")))
+
+
+class _Answer(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    label: str
+
+
+def parse_label(text: str) -> str | None:
+    """The label in a reply, or None if it cannot be read."""
+    text = text.strip()
+    if fenced := _FENCE.match(text):
+        text = fenced[1]
+    try:
+        label = _Answer.model_validate_json(text).label.strip().lower()
+    except ValidationError:
+        return None
+    return label if label in LABELS else None
+
+
+def silver_sample(releases: pl.DataFrame, size: int, seed: int) -> pl.DataFrame:
+    """`size` releases to train on, spread over the splits, the companies and the years.
+
+    None of them could be drawn for the hand-labelled set: a release is left out if it is in
+    the test split or from `GOLD_FROM_YEAR` or later, whichever says so.
+    """
+    usable = releases.filter(
+        (pl.col("split") != "test") & (pl.col("acceptance_ts").dt.year() < GOLD_FROM_YEAR)
+    ).sort("split", "cik", "acceptance_ts", "accession")
+    if size >= usable.height:
+        return usable
+    # One from each of `size` equal blocks, so like releases get their share to within one.
+    chance = random.Random(seed)
+    step = usable.height / size
+    return usable[[int((block + chance.random()) * step) for block in range(size)]]
+
+
+def _releases_path(corpus: str) -> Path:
+    # The command's default names the 8-K corpus; the releases are written beside it.
+    return Path(CORPUS).with_name(GUIDANCE_NAME) if corpus == CORPUS else Path(corpus)
+
+
+def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
+    prompt = load_prompt()
+    path = _releases_path(args.corpus)
+    sample = silver_sample(read_releases(path), args.limit or SAMPLE, args.seed or 0)
+    if sample.is_empty():
+        raise Stop(f"no releases from before {GOLD_FROM_YEAR} in {path}")
+    releases = [
+        Filing(row["accession"], row["split"], *prompt.messages(row["text"]))
+        for row in sample.iter_rows(named=True)
+    ]
+    folder = Path(args.recordings or DEFAULT_FOLDER)
+
+    if args.mode == "mock":
+        mock = MockProvider(MOCK_REPLY)
+        replies = [mock.complete(release.messages, RESPONSE_FORMAT).text for release in releases]
+        version = version_name("llm-mock", prompt.hash)
+        say("Mock mode: these answers come from no model.")
+        sent = sum(len(message["content"]) for release in releases for message in release.messages)
+        say(
+            f"A live run over these releases makes {len(releases):,} calls with {sent:,} characters"
+        )
+    else:
+        if args.mode == "live":
+            if os.environ.get(COMMAND_VAR, "").strip():
+                raise Stop(
+                    f"silver labels are not taken from the command in {COMMAND_VAR}: they are "
+                    "trained on, which the provider's terms have to allow. Unset it"
+                )
+            calls, refused = live(
+                releases,
+                folder,
+                prompt,
+                args.max_calls,
+                readable=lambda reply: parse_label(reply) is not None,
+            )
+            say(f"{calls} requests sent, {refused} refused by the server")
+        recordings = Recordings.load(folder, prompt.hash)
+        missing = sum(release.accession not in recordings for release in releases)
+        if missing:
+            raise Stop(f"{unanswered(releases, len(releases) - missing)} in {folder}")
+        replies = [replay(recordings, release).text for release in releases]
+        used = [recordings.records[release.accession] for release in releases]
+        models = {record.model for record in used}
+        one_model(models)
+        made_up = sum(record.made_up for record in used)
+        version = version_name("llm-made-up" if made_up else "llm", *sorted(models), prompt.hash)
+        if made_up:
+            say(f"Warning: {made_up} answers are made up. These are not results.")
+
+    labels = [parse_label(reply) for reply in replies]
+    df = pl.DataFrame(
+        {
+            "accession": [release.accession for release in releases],
+            "model": [MODEL_NAME] * len(releases),
+            "model_version": [version] * len(releases),
+            "split": [release.split for release in releases],
+            "label": labels,
+        },
+        schema_overrides={"label": pl.String},
+    )
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    df.write_parquet(args.out)
+    say(f"{len(releases)} releases written to {args.out}")
+    say(f"{labels.count(None)} unreadable answers, left without a label")
+    say(f"{sum(release.cut for release in releases)} releases were cut to fit")
