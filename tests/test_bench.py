@@ -1,5 +1,6 @@
 """The speed benchmark: what it times, what it leaves out and what it writes down."""
 
+import itertools
 import json
 import time
 from pathlib import Path
@@ -313,3 +314,55 @@ def test_the_load_is_read_before_the_benchmark_adds_to_it(
 
     assert order[:2] == ["load", "fit"]
     assert report_in(tmp_path)["busy"] is False
+
+
+class CountingPredictor(StubPredictor):
+    """Records how many texts each call of `predict` was given."""
+
+    def __init__(self, version: str) -> None:
+        super().__init__()
+        self.version = version
+        self.given: list[int] = []
+
+    def predict(self, texts: list[str]) -> list[dict[str, float]]:
+        self.given.append(len(texts))
+        return super().predict(texts)
+
+
+@pytest.mark.parametrize(
+    ("version", "at_once"), [("ft-onnx-0123456789ab", 8), ("ft-0123456789ab", 32)]
+)
+def test_a_batch_is_handed_to_the_model_as_serve_hands_it_a_request(
+    version: str, at_once: int
+) -> None:
+    """An int8 model gets 32 filings in groups, so that is what a request of 32 costs."""
+    predictor = CountingPredictor(version)
+    ticks = itertools.count()
+
+    result = bench.measure(predictor, ["text"] * 40, 32, clock=lambda: next(ticks))
+
+    assert set(predictor.given) == {at_once}
+    assert result["filings_at_once"] == at_once
+    # The groups of one batch are timed together, as one.
+    assert result["p50_ms"] == pytest.approx(1000)
+    assert result["documents"] == result["calls"] * 32
+
+
+def test_the_table_says_when_a_batch_was_split(
+    corpus_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    int8 = CountingPredictor("ft-onnx-0123456789ab")
+    monkeypatch.setattr(bench, "open_predictor", lambda model, device: int8)
+    monkeypatch.setattr(bench, "serving_memory", lambda model, device, texts: {})
+
+    # The batch sizes `bench` uses when none is asked for.
+    line = ["bench", "--model", "stub", "--corpus", str(corpus_path), "--out", str(tmp_path)]
+    assert cli.main(line) == 0
+
+    assert "batch 32: the model got 8 filings at a time, as `serve` gives them" in (
+        capsys.readouterr().out
+    )
+    assert [r["filings_at_once"] for r in report_in(tmp_path)["results"]] == [1, 8]
