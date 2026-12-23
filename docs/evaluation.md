@@ -86,8 +86,8 @@ uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/llm/ev
 uv run filing-nlp eval --models tfidf,tfidf-first-200,llm,ft --corpus data/fx/corpus.parquet
 uv run filing-nlp errors --models tfidf,llm --corpus data/fx/corpus.parquet --limit 10
 # Score a sample: the LLM baseline answers 5 filings, and both models are scored on those
-uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/llm/events --corpus data/fx/corpus.parquet --limit 5 --out preds-sample/llm.parquet
-uv run filing-nlp eval --models tfidf,llm --corpus data/fx/corpus.parquet --preds preds-sample --sample-from llm
+uv run filing-nlp predict-llm --mode recorded --recordings tests/fixtures/llm/events --corpus data/fx/corpus.parquet --limit 5 --out preds/sample/llm.parquet
+uv run filing-nlp eval --models tfidf,llm --corpus data/fx/corpus.parquet --preds preds/sample --sample-from llm
 ```
 
 No `ft` predictions exist at this point, so the comparison page shows that model as pending.
