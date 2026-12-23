@@ -7,10 +7,14 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+import yaml
 
 from filing_nlp.cli import main
 from filing_nlp.corpus import guidance
 from filing_nlp.labeling import release_list, tool
+from filing_nlp.labeling.model_labels import FILE_NAME, read_model_labels
+
+ROOT = Path(__file__).resolve().parents[1]
 
 Typed = Callable[..., None]
 
@@ -112,12 +116,23 @@ def test_the_draw_depends_on_the_seed_and_not_on_the_order_of_rows() -> None:
 
 def test_the_committed_list_is_the_one_first_drawn() -> None:
     """It has a second name for code that has not changed over to the new one."""
-    folder = Path(__file__).resolve().parents[1] / "data" / "labels"
+    folder = ROOT / "data" / "labels"
     listed = folder / release_list.LIST_NAME
     assert listed.read_bytes() == (folder / "guidance_gold.sample.json").read_bytes()
     drawn = release_list.read_sample(listed)
     assert (len(drawn.releases), drawn.seed) == (release_list.SIZE, release_list.SEED)
     assert drawn.fingerprint == "92e2dcd093fd"
+
+
+def test_training_leaves_out_exactly_the_listed_releases() -> None:
+    """The list that training is told to leave out is the list that gets labels to score by."""
+    config = yaml.safe_load((ROOT / "configs" / "train-guidance.yaml").read_text())
+    left_out = ROOT / config["test_releases"]
+    listed = release_list.read_sample(ROOT / "data" / "labels" / release_list.LIST_NAME)
+    assert release_list.read_sample(left_out) == listed
+    labels = ROOT / "data" / "labels" / FILE_NAME
+    if labels.exists():
+        assert len(read_model_labels(listed, labels)) == 300
 
 
 def test_every_answer_says_that_a_person_gave_it(data: Path, out: Path, typed: Typed) -> None:

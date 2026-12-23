@@ -1,6 +1,6 @@
-"""Scores for models that give each document exactly one label, against labels given by hand.
+"""Scores for models that give each document exactly one label, against the labels to score by.
 
-Documents are counted in a table with a row for each label given by hand and a column for each
+Documents are counted in a table with a row for each of those labels and a column for each
 label the model gave, plus a last column for documents it gave no answer for. Those stay in,
 and count as wrong. Every score comes from that table.
 """
@@ -38,35 +38,35 @@ class Agreement:
 
 
 def _cells(
-    by_hand: Sequence[str], answers: Sequence[str | None], labels: Sequence[str]
+    given: Sequence[str], answers: Sequence[str | None], labels: Sequence[str]
 ) -> NDArray[np.int64]:
     """For each document, its cell in the table, counted along the rows."""
-    if len(by_hand) != len(answers):
-        raise ValueError(f"{len(by_hand)} labels and {len(answers)} answers")
-    if not by_hand:
+    if len(given) != len(answers):
+        raise ValueError(f"{len(given)} labels and {len(answers)} answers")
+    if not given:
         raise ValueError("no documents to score")
     column: dict[str | None, int] = {label: i for i, label in enumerate(labels)}
-    unknown = {*by_hand, *answers} - {*labels, None}
-    if unknown or None in by_hand:
+    unknown = {*given, *answers} - {*labels, None}
+    if unknown or None in given:
         raise ValueError(f"not labels: {sorted(map(str, unknown)) or 'no label'}")
     column[None] = len(labels)
     width = len(labels) + 1
-    pairs = zip(by_hand, answers, strict=True)
-    return np.array([column[hand] * width + column[answer] for hand, answer in pairs])
+    pairs = zip(given, answers, strict=True)
+    return np.array([column[label] * width + column[answer] for label, answer in pairs])
 
 
 def _headline(tables: FloatArray) -> dict[str, FloatArray]:
     """Scores for each table. Kappa is NaN where chance alone gives full agreement."""
     size = tables.shape[1]
     right = np.diagonal(tables, axis1=1, axis2=2)
-    hand, answered = tables.sum(axis=2), tables.sum(axis=1)
-    total = hand.sum(axis=1)
-    # Nobody gives "no answer" by hand, so it adds nothing here and only lowers agreement.
-    chance = (hand * answered[:, :size]).sum(axis=1) / total**2
+    rows, answered = tables.sum(axis=2), tables.sum(axis=1)
+    total = rows.sum(axis=1)
+    # "No answer" is never the label to score by, so it adds nothing here and only lowers agreement.
+    chance = (rows * answered[:, :size]).sum(axis=1) / total**2
     accuracy = right.sum(axis=1) / total
     with np.errstate(invalid="ignore", divide="ignore"):
         kappa = np.where(chance < 1, (accuracy - chance) / (1 - chance), np.nan)
-    f1 = ratio(2 * right, hand + answered[:, :size])
+    f1 = ratio(2 * right, rows + answered[:, :size])
     return {"accuracy": accuracy, "macro_f1": f1.mean(axis=1), "kappa": kappa}
 
 
@@ -76,7 +76,7 @@ def _with_interval(value: FloatArray, sampled: FloatArray) -> Interval | None:
 
 
 def agreement(
-    by_hand: Sequence[str],
+    given: Sequence[str],
     answers: Sequence[str | None],
     labels: Sequence[str],
     samples: int = BOOTSTRAP_SAMPLES,
@@ -84,7 +84,7 @@ def agreement(
 ) -> Agreement:
     """Accuracy, macro F1 and Cohen's kappa, with intervals from resampling documents."""
     size = len(labels)
-    cells = _cells(by_hand, answers, labels)
+    cells = _cells(given, answers, labels)
     rows = np.zeros((len(cells), size * (size + 1)), dtype=np.float64)
     rows[np.arange(len(cells)), cells] = 1
     table = rows.sum(axis=0).reshape(1, size, size + 1)

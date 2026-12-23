@@ -368,10 +368,11 @@ def test_model_names_must_be_plain_and_listed_once(
     assert _eval(corpus_path, preds, tmp_path / "r", models) == 2
 
 
-def test_the_guidance_task_needs_the_labels_given_by_hand(
+def test_the_guidance_task_scores_the_listed_test_releases_only(
     corpus_path: Path, preds: Path, tmp_path: Path
 ) -> None:
-    assert _eval(corpus_path, preds, tmp_path / "r", "ft", "--task", "guidance") == 2
+    more = ["--task", "guidance", "--split", "validation"]
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft", *more) == 2
 
 
 def test_a_missing_corpus_is_a_plain_message(
