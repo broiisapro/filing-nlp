@@ -108,6 +108,8 @@ def _eval(parser: argparse.ArgumentParser) -> None:
         "--labels",
         help="labels of the listed test releases, for the guidance task (default: the committed ones)",
     )
+    # The former name, still accepted and left out of the help.
+    parser.add_argument("--gold", dest="labels", help=argparse.SUPPRESS)
     _mode(parser)
 
 
