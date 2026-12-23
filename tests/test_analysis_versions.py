@@ -84,7 +84,7 @@ def _run(folder: Path, split: str = "validation", names: tuple[str, ...] = NAMES
 
 def test_counts_worked_out_by_hand(folder: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert _run(folder) == 0
-    report = json.loads((folder / "out" / "long-filings.json").read_text())
+    report = json.loads((folder / "out" / "long-filings-validation.json").read_text())
     # The copy drops B from the last filing. The third version gives both long ones another label.
     assert report["against"]["filings_with_other_labels"] == {"ft-onnx": 1, "ft-chunk": 2}
     # Only the copy moves a probability of a short filing, 0.9 to 0.8.
@@ -122,6 +122,15 @@ def test_test_filings_need_an_earlier_run_and_get_no_new_one(
     before = ledger.LEDGER_PATH.read_bytes()
     assert _run(folder, "test") == 0
     assert ledger.LEDGER_PATH.read_bytes() == before
+
+    # A later run on validation leaves the file about the test split alone.
+    saved = (folder / "out" / "long-filings.json").read_bytes()
+    assert _run(folder, "validation") == 0
+    assert (folder / "out" / "long-filings.json").read_bytes() == saved
+    assert {path.name for path in (folder / "out").iterdir()} == {
+        "long-filings.json",
+        "long-filings-validation.json",
+    }
 
 
 def test_a_model_without_predictions_is_not_left_out_quietly(folder: Path) -> None:
