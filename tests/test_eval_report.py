@@ -13,6 +13,7 @@ from filing_nlp import schemas
 from filing_nlp.cli import main
 from filing_nlp.eval import ledger
 from filing_nlp.eval.metrics import score
+from filing_nlp.eval.report import quantization_check
 from filing_nlp.eval.rows import scored_rows
 from filing_nlp.models import tfidf
 
@@ -543,3 +544,62 @@ def test_notes_on_another_version_are_left_out(
     assert _eval(corpus_path, preds, out, "llm") == 0
     assert "asked in another way" not in (out / "comparison.md").read_text(encoding="utf-8")
     assert "is not about llm-1" in capsys.readouterr().err
+
+
+def _quantized(preds: Path, predictions_df: pl.DataFrame, wrong: int) -> None:
+    """`ft-onnx`, the same answers as `ft` except for one label in this many test filings."""
+    test = predictions_df.filter(IS_TEST)["accession"].to_list()
+    column = schemas.prob_columns()[0]
+    changed = pl.col("accession").is_in(test[:wrong])
+    schemas.write_predictions(
+        predictions_df.with_columns(
+            pl.lit("ft-onnx").alias("model"),
+            pl.lit("ft-onnx-abc").alias("model_version"),
+            pl.when(changed).then(1 - pl.col(column)).otherwise(pl.col(column)).alias(column),
+            abstained=False,
+        ),
+        preds / "ft-onnx.parquet",
+    )
+    thresholds = (preds / "ft.thresholds.json").read_text()
+    (preds / "ft-onnx.thresholds.json").write_text(thresholds)
+
+
+def test_a_smaller_model_that_loses_nothing_passes(
+    corpus_path: Path,
+    preds: Path,
+    predictions_df: pl.DataFrame,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _quantized(preds, predictions_df, wrong=0)
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft,ft-onnx") == 0
+    assert "ft-onnx against ft: macro F1 0.00 points, passes" in capsys.readouterr().out
+
+
+def test_a_smaller_model_that_loses_a_point_fails_after_writing_the_reports(
+    corpus_path: Path,
+    preds: Path,
+    predictions_df: pl.DataFrame,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _quantized(preds, predictions_df, wrong=100)
+    assert _eval(corpus_path, preds, tmp_path / "r", "ft-onnx,ft") == 1
+    found = {
+        name: _json(tmp_path / "r" / f"eval-{name}.json")["all_companies"]["macro_f1"]["value"]
+        for name in ("ft", "ft-onnx")
+    }
+    assert found["ft"] - found["ft-onnx"] >= 0.01
+    points = 100 * (found["ft-onnx"] - found["ft"])
+    assert f"ft-onnx against ft: macro F1 {points:+.2f} points, fails" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("loss", "passes"), [(0.0099, True), (0.01, False), (-0.05, True)])
+def test_the_limit_is_one_point(loss: float, passes: bool) -> None:
+    assert quantization_check({"ft": 0.85, "ft-onnx": 0.85 - loss})[0][1] is passes
+
+
+def test_each_smaller_model_is_compared_with_its_own_original() -> None:
+    values = {"ft": 0.9, "ft-chunk": 0.8, "ft-onnx-chunk": 0.795, "llm-onnx": 0.1}
+    [(line, passes)] = quantization_check(values)
+    assert passes and line.startswith("ft-onnx-chunk against ft-chunk: macro F1 -0.50 points")

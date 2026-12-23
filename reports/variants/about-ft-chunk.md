@@ -1,0 +1,2 @@
+- Version `ft-1f059078fd2e-chunk`: the same fine-tuned model, but it reads long filings whole, in windows of 512 tokens that overlap by 128. Each label gets its highest probability from any window. The thresholds were tuned again on validation.
+- **Decided on validation, before the test split:** the model that reads the start and the end stays the main one. Reading everything is a draw on macro F1, not better on micro F1, and takes more work for each long filing.
