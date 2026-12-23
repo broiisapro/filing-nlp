@@ -74,6 +74,8 @@ uv run filing-nlp eval --task guidance --models most-common,keyword-rule --out d
 uv run pytest -q tests/test_corpus_guidance.py tests/test_labeling.py tests/test_llm_silver.py tests/test_finetune_guidance.py tests/test_eval_guidance.py
 ```
 
+The `eval` line scores the committed labels, so it adds two lines to `reports/test-evaluations.jsonl` in your copy. They repeat runs that are already listed there, so do not commit them.
+
 ## How it works
 
 **Releases.** They come from the filings of the 8-K corpus that report results (item 2.02). The release is exhibit 99.1, or the first exhibit 99, found on the filing's index page. Splits, held-out companies and the removal of repeated texts work as for the [corpus](corpus.md). Headings are not removed, because they do not give this label away.
