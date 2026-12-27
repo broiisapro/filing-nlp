@@ -13,12 +13,14 @@ from sklearn.metrics import cohen_kappa_score, f1_score
 from test_labeling import press_releases
 
 from filing_nlp.cli import main
+from filing_nlp.corpus import guidance as releases_file
 from filing_nlp.eval import guidance, keyword_rule, ledger
 from filing_nlp.eval.agreement import NO_ANSWER, agreement
 from filing_nlp.eval.metrics import BOOTSTRAP_SEED
 from filing_nlp.labeling import release_list
 from filing_nlp.labeling.guidance import LABELS
 from filing_nlp.labeling.model_labels import FILE_NAME, read_model_labels
+from filing_nlp.llm import silver
 
 KEYS = tuple(LABELS)
 
@@ -189,6 +191,64 @@ def test_predictions_that_do_not_fit_are_refused(
         assert evaluate(tmp_path) == 1
         assert problem in capsys.readouterr().err
     assert not ledger_path.exists() and not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
+    ("model", "version"),
+    [
+        ("llm-silver", "llm-mock-0123456789ab"),
+        ("llm-silver", "llm-made-up-0123456789ab"),
+        ("ft-guidance-made-up", "ft-0123456789ab"),
+    ],
+)
+def test_made_up_answers_are_not_scored(
+    tmp_path: Path,
+    ledger_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    model: str,
+    version: str,
+) -> None:
+    _, sample = answered(tmp_path, GIVEN)
+    predictions(tmp_path / "preds", sample.accessions, [*GIVEN], model)
+    path = tmp_path / "preds" / f"{model}.parquet"
+    pl.read_parquet(path).with_columns(model_version=pl.lit(version)).write_parquet(path)
+
+    # The baseline asked for beside it is not scored either: nothing is half done.
+    assert evaluate(tmp_path, f"most-common,{model}") == 1
+
+    assert f"the answers of {model} are made up" in capsys.readouterr().err
+    assert not ledger_path.exists() and not (tmp_path / "out").exists()
+
+
+def test_the_file_of_a_mock_run_is_not_scored(
+    tmp_path: Path,
+    ledger_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, _ = answered(tmp_path, GIVEN)
+    releases_file.write_releases(press_releases(), tmp_path / "guidance.parquet")
+    monkeypatch.setattr(silver, "LIST_PATH", release_list.sample_path(path))
+    command = ["predict-llm", "--task", "guidance", "--split", "test", "--mode", "mock"]
+    command += ["--corpus", str(tmp_path / "guidance.parquet")]
+    assert main([*command, "--out", str(tmp_path / "preds" / "llm-silver.parquet")]) == 0
+
+    assert evaluate(tmp_path, "llm-silver") == 1
+
+    assert "the answers of llm-silver are made up" in capsys.readouterr().err
+    assert not ledger_path.exists() and not (tmp_path / "out").exists()
+
+
+def test_the_answers_of_a_model_are_scored(tmp_path: Path, ledger_path: Path) -> None:
+    _, sample = answered(tmp_path, GIVEN)
+    predictions(tmp_path / "preds", sample.accessions, [*GIVEN], "llm-silver")
+    path = tmp_path / "preds" / "llm-silver.parquet"
+    given = pl.read_parquet(path).with_columns(model_version=pl.lit("llm-0123456789ab"))
+    given.write_parquet(path)
+
+    assert evaluate(tmp_path, "llm-silver") == 0
+
+    assert len(ledger_path.read_text().splitlines()) == 1
 
 
 def test_wrong_usage(tmp_path: Path) -> None:
