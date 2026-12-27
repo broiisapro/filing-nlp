@@ -6,6 +6,9 @@ file says which, and so does every report: a score is agreement with whoever gav
 Each model's file, `<preds>/<name>.parquet`, has one row per release with the columns in
 `COLUMNS`. A null label means the model gave no usable answer, which counts as wrong. Two
 baselines need no such file: `most-common` and `keyword-rule`.
+
+Made-up answers, from a mock run or from a model trained on made-up labels, are refused: they
+are not results, so they get no row, no report and no line in the record of test runs.
 """
 
 import argparse
@@ -38,6 +41,10 @@ COLUMNS = ("accession", "model", "model_version", "split", "label")
 NOT_DEFINED = "not defined"
 MOST_COMMON, KEYWORD_RULE = "most-common", "keyword-rule"
 UNREADABLE = "no readable answer"
+# How `predict-llm` starts the version of answers that no model wrote.
+MADE_UP_VERSIONS = ("llm-mock-", "llm-made-up-")
+# What `predict` puts in the name of a model that learned from made-up labels.
+MADE_UP_NAME = "made-up"
 FEW = 30  # with fewer releases of a label, the page warns about its F1
 MADE_BY_A_MODEL = (
     "**A language model made these labels, not a person.** Every score below is agreement with "
@@ -179,6 +186,15 @@ def load_labels(name: str, folder: Path | str, accessions: list[str]) -> Labels 
     if missing := [accession for accession in accessions if accession not in said]:
         raise CandidateError(f"{name}: {len(missing)} releases have no row, such as {missing[0]}")
     return Labels(name, df["model_version"][0], [said[accession] for accession in accessions])
+
+
+def refuse_made_up(model: Labels) -> None:
+    """Made-up answers are never scored."""
+    if model.version.startswith(MADE_UP_VERSIONS) or MADE_UP_NAME in model.name:
+        raise CandidateError(
+            f"the answers of {model.name} are made up (version {model.version}), "
+            "so they are not scored"
+        )
 
 
 def _report(model: Labels, given: Given, seed: int) -> dict[str, Any]:
@@ -360,6 +376,8 @@ def run(args: argparse.Namespace) -> int:
     if not found:
         print("eval failed: none of these models has predictions", file=sys.stderr)
         return 1
+    for model in found:
+        refuse_made_up(model)
     if not given.practice:
         ledger.record(
             [(model.name, model.version) for model in found], given.sha256, len(given.labels)
