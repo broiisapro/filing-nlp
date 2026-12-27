@@ -13,9 +13,11 @@ from test_llm_provider import FakeServer, Reply, answer
 
 from filing_nlp import cli
 from filing_nlp.corpus import guidance
+from filing_nlp.interfaces import Completion
 from filing_nlp.labeling import release_list
 from filing_nlp.llm import silver
-from filing_nlp.llm.recordings import read_folder
+from filing_nlp.llm.recordings import RecordingWriter, read_folder
+from filing_nlp.models.llm_zero_shot import RESPONSE_FORMAT
 
 PLACEHOLDER = "placeholder-for-the-key"
 
@@ -219,6 +221,82 @@ def test_training_labels_do_not_come_through_a_command(
     assert client.calls == []
     assert server.seen == []
     assert "silver labels are not taken from the command" in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+def says_as(model: str) -> Reply:
+    """A reply that reports `model` as the one that wrote it."""
+    return Reply(body=json.dumps(json.loads(says("raised").body or "") | {"model": model}))
+
+
+# Names as a maker's own service and servers that offer several makers' models write them.
+BARRED = ["claude-test-model", "some-route/Claude-test", "anthropic/latest-model"]
+
+
+@pytest.mark.parametrize("model", BARRED)
+def test_training_labels_are_not_asked_of_a_barred_model(
+    tmp_path: Path,
+    source: Path,
+    server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    model: str,
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", model)
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+
+    assert server.seen == []
+    assert "may not be trained on" in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+@pytest.mark.parametrize("model", BARRED)
+def test_a_training_reply_from_a_barred_model_is_not_kept(
+    tmp_path: Path,
+    source: Path,
+    server: FakeServer,
+    capsys: pytest.CaptureFixture[str],
+    model: str,
+) -> None:
+    server.replies = [says_as(model)]
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+
+    assert len(server.seen) == 1
+    assert read_folder(tmp_path / "recordings")[0] == []
+    assert "may not be trained on" in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+def test_a_barred_reply_to_the_trial_request_saves_nothing(
+    tmp_path: Path, server: FakeServer
+) -> None:
+    # Five refusals in a row are followed by a trial request, which answers as another model.
+    source = releases(tmp_path / "many.parquet", [2019] * 6)
+    server.replies = [Reply(status=400, body="no")] * 5 + [says_as(BARRED[0])]
+
+    assert label(tmp_path, source, "live", "--max-calls", "20") == 1
+
+    assert len(server.seen) == 6
+    assert read_folder(tmp_path / "recordings")[0] == []
+
+
+@pytest.mark.parametrize("model", BARRED)
+def test_saved_answers_from_a_barred_model_do_not_become_training_labels(
+    tmp_path: Path, source: Path, capsys: pytest.CaptureFixture[str], model: str
+) -> None:
+    prompt = silver.load_prompt()
+    writer = RecordingWriter(tmp_path / "recordings", prompt.hash)
+    chosen = silver.silver_sample(guidance.read_releases(source), 3, 0)
+    for row in chosen.iter_rows(named=True):
+        messages, _ = prompt.messages(row["text"])
+        reply = Completion('{"label": "raised"}', 120, 7, model)
+        writer.add(row["accession"], messages, RESPONSE_FORMAT, reply)
+
+    assert label(tmp_path, source, "recorded", "--limit", "3") == 1
+
+    assert "may not be trained on" in capsys.readouterr().err
     assert not (tmp_path / "silver.parquet").exists()
 
 
