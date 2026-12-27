@@ -11,9 +11,9 @@ Modes, recordings and `--max-calls` work as for the 8-K task, with one differenc
 are not taken from the command in `LLM_COMMAND`. Training on a model's answers needs a
 provider whose terms allow it, set up with `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`.
 
-A server may offer the models of several makers, so for `--split train` a model is also
-refused by its name: when it is asked for, when a reply reports it, and when saved answers
-came from it.
+A server may offer the models of several makers, so for `--split train` only the models
+listed in `configs/silver-models.yaml` are taken: the one asked for, the one a reply
+reports, and the one saved answers came from.
 """
 
 import argparse
@@ -62,23 +62,11 @@ FOLDERS = {
 # The list of those releases, written by `label-tool`.
 LIST_PATH = Path("data") / "labels" / LIST_NAME
 MOCK_REPLY = '{"label": "none"}'
+# The models whose answers may be trained on.
+MODELS_PATH = Path(__file__).resolve().parents[2] / "configs" / "silver-models.yaml"
 
-# Models whose maker's terms do not allow training another model on their answers.
-_NOT_TRAINED_ON = re.compile(r"claude|anthropic", re.IGNORECASE)
 _PIECE = re.compile(r"\w{1,8}|[^\w\s]")
 _FENCE = re.compile(r"\A```[a-z]*\s*(.*?)\s*```\Z", re.DOTALL)
-
-
-def _barred(model: str) -> str | None:
-    """Why this model's answers cannot be training labels, or None if they can."""
-    if not _NOT_TRAINED_ON.search(model):
-        return None
-    return f"answers from {model} may not be trained on, by its maker's terms"
-
-
-def _check_reply(reply: Completion) -> None:
-    if why := _barred(reply.model):
-        raise RunOver(why)
 
 
 def count_pieces(text: str) -> int:
@@ -183,6 +171,29 @@ class _Answer(BaseModel):
     label: str
 
 
+class _Models(BaseModel):
+    models: list[str] | None = None
+
+
+def allowed_models() -> frozenset[str]:
+    """The names in `MODELS_PATH`, case folded. No file, or no names in it, allows none."""
+    if not MODELS_PATH.exists():
+        return frozenset()
+    try:
+        content = yaml.safe_load(MODELS_PATH.read_text(encoding="utf-8"))
+        names = _Models.model_validate(content or {}).models or []
+    except (yaml.YAMLError, ValidationError) as error:
+        raise Stop(f"{MODELS_PATH} is not a list of models: {error}") from None
+    return frozenset(name.casefold() for name in names)
+
+
+def _refusal(model: str, allowed: frozenset[str]) -> str | None:
+    """Why this model's answers cannot be training labels, or None if they can."""
+    if model.casefold() in allowed:
+        return None
+    return f"{model!r} is not a model listed in {MODELS_PATH}, so its answers are not trained on"
+
+
 def parse_label(text: str) -> str | None:
     """The label in a reply, or None if it cannot be read."""
     text = text.strip()
@@ -267,7 +278,12 @@ def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
         for row in chosen.iter_rows(named=True)
     ]
     folder = Path(args.recordings or FOLDERS[args.split])
-    trained_on = args.split == "train"
+    trained_on = args.split == "train"  # the listed test releases are only compared with
+    allowed = allowed_models() if trained_on else frozenset()
+
+    def check(reply: Completion) -> None:
+        if trained_on and (why := _refusal(reply.model, allowed)):
+            raise RunOver(why)
 
     if args.mode == "mock":
         mock = MockProvider(MOCK_REPLY)
@@ -285,15 +301,16 @@ def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
                     f"silver labels are not taken from the command in {COMMAND_VAR}: they are "
                     "trained on, which the provider's terms have to allow. Unset it"
                 )
-            if trained_on and (why := _barred(os.environ.get(MODEL_VAR, ""))):
-                raise Stop(f"{why}. Name another model in {MODEL_VAR}")
+            model = os.environ.get(MODEL_VAR, "").strip()  # if unset, `live` says so
+            if trained_on and model and (why := _refusal(model, allowed)):
+                raise Stop(f"{why}. Name a listed model in {MODEL_VAR}")
             calls, refused = live(
                 releases,
                 folder,
                 prompt,
                 args.max_calls,
                 readable=lambda reply: parse_label(reply) is not None,
-                check=_check_reply if trained_on else lambda reply: None,
+                check=check,
             )
             say(f"{calls} requests sent, {refused} refused by the server")
         recordings = Recordings.load(folder, prompt.hash)
@@ -304,7 +321,7 @@ def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
         used = [recordings.records[release.accession] for release in releases]
         models = {record.model for record in used}
         for model in sorted(models):
-            if trained_on and (why := _barred(model)):
+            if trained_on and (why := _refusal(model, allowed)):
                 raise Stop(f"{why}; they are in {folder}")
         one_model(models)
         made_up = sum(record.made_up for record in used)
