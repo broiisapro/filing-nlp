@@ -212,7 +212,9 @@ class _Run:
         models: set[str],
         readable: Callable[[str], bool],
         at_once: int = 1,
+        check: Callable[[Completion], None] = lambda reply: None,
     ) -> None:
+        self.check = check  # raises `RunOver` for a reply that must not be saved
         self.prompt = prompt
         self.readable = readable
         self.provider = provider
@@ -237,8 +239,13 @@ class _Run:
                 raise Stop(str(error)) from None
             raise
 
+    def _call(self, messages: list[Message]) -> Completion:
+        reply = self.provider.complete(messages, RESPONSE_FORMAT)
+        self.check(reply)
+        return reply
+
     def _ask(self, messages: list[Message]) -> Completion:
-        return self._result(lambda: self.provider.complete(messages, RESPONSE_FORMAT))
+        return self._result(lambda: self._call(messages))
 
     def _accepted(self, completion: Completion) -> None:
         """The server takes requests, so what it refused was about those filings."""
@@ -308,7 +315,7 @@ class _Run:
                 while not self.stopping and len(running) < self.at_once:
                     if (filing := next(remaining, None)) is None:
                         break
-                    call = pool.submit(self.provider.complete, filing.messages, RESPONSE_FORMAT)
+                    call = pool.submit(self._call, filing.messages)
                     running[call] = filing
                 if not running:
                     break
@@ -336,6 +343,7 @@ def live(
     prompt: "Prompt | silver.Prompt",
     max_calls: int,
     readable: Callable[[str], bool],
+    check: Callable[[Completion], None] = lambda reply: None,
 ) -> tuple[int, int]:
     """Fill in the missing recordings. Returns the calls made and the filings refused."""
     recordings = Recordings.load(folder, prompt.hash)
@@ -362,7 +370,7 @@ def live(
         at_once = 1
     try:
         writer = RecordingWriter(folder, prompt.hash)
-        run_ = _Run(prompt, provider, writer, models, readable, at_once)
+        run_ = _Run(prompt, provider, writer, models, readable, at_once, check)
         run_.ask_all(todo)
     except Stop as error:
         answered = _paid(Recordings.load(folder, prompt.hash))
