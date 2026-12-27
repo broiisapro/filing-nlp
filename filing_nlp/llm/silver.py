@@ -10,6 +10,10 @@ labels with the ones the models are scored by. Their answers are kept apart.
 Modes, recordings and `--max-calls` work as for the 8-K task, with one difference: answers
 are not taken from the command in `LLM_COMMAND`. Training on a model's answers needs a
 provider whose terms allow it, set up with `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`.
+
+A server may offer the models of several makers, so for `--split train` a model is also
+refused by its name: when it is asked for, when a reply reports it, and when saved answers
+came from it.
 """
 
 import argparse
@@ -29,9 +33,9 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from filing_nlp.cli import CORPUS
 from filing_nlp.corpus.guidance import GUIDANCE_NAME, read_releases
-from filing_nlp.interfaces import Message
+from filing_nlp.interfaces import Completion, Message
 from filing_nlp.labeling.release_list import LIST_NAME
-from filing_nlp.llm.provider import COMMAND_VAR, MockProvider
+from filing_nlp.llm.provider import COMMAND_VAR, MODEL_VAR, MockProvider, RunOver
 from filing_nlp.llm.recordings import Recordings
 from filing_nlp.models.llm_zero_shot import (
     RESPONSE_FORMAT,
@@ -59,8 +63,22 @@ FOLDERS = {
 LIST_PATH = Path("data") / "labels" / LIST_NAME
 MOCK_REPLY = '{"label": "none"}'
 
+# Models whose maker's terms do not allow training another model on their answers.
+_NOT_TRAINED_ON = re.compile(r"claude|anthropic", re.IGNORECASE)
 _PIECE = re.compile(r"\w{1,8}|[^\w\s]")
 _FENCE = re.compile(r"\A```[a-z]*\s*(.*?)\s*```\Z", re.DOTALL)
+
+
+def _barred(model: str) -> str | None:
+    """Why this model's answers cannot be training labels, or None if they can."""
+    if not _NOT_TRAINED_ON.search(model):
+        return None
+    return f"answers from {model} may not be trained on, by its maker's terms"
+
+
+def _check_reply(reply: Completion) -> None:
+    if why := _barred(reply.model):
+        raise RunOver(why)
 
 
 def count_pieces(text: str) -> int:
@@ -249,6 +267,7 @@ def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
         for row in chosen.iter_rows(named=True)
     ]
     folder = Path(args.recordings or FOLDERS[args.split])
+    trained_on = args.split == "train"
 
     if args.mode == "mock":
         mock = MockProvider(MOCK_REPLY)
@@ -266,12 +285,15 @@ def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
                     f"silver labels are not taken from the command in {COMMAND_VAR}: they are "
                     "trained on, which the provider's terms have to allow. Unset it"
                 )
+            if trained_on and (why := _barred(os.environ.get(MODEL_VAR, ""))):
+                raise Stop(f"{why}. Name another model in {MODEL_VAR}")
             calls, refused = live(
                 releases,
                 folder,
                 prompt,
                 args.max_calls,
                 readable=lambda reply: parse_label(reply) is not None,
+                check=_check_reply if trained_on else lambda reply: None,
             )
             say(f"{calls} requests sent, {refused} refused by the server")
         recordings = Recordings.load(folder, prompt.hash)
@@ -281,6 +303,9 @@ def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
         replies = [replay(recordings, release).text for release in releases]
         used = [recordings.records[release.accession] for release in releases]
         models = {record.model for record in used}
+        for model in sorted(models):
+            if trained_on and (why := _barred(model)):
+                raise Stop(f"{why}; they are in {folder}")
         one_model(models)
         made_up = sum(record.made_up for record in used)
         version = version_name("llm-made-up" if made_up else "llm", *sorted(models), prompt.hash)
