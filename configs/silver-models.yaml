@@ -1,0 +1,12 @@
+# The only models whose answers may become silver labels (`predict-llm --task guidance
+# --split train`). Names are compared whole, upper and lower case alike. Every other model
+# is refused, and with no names here all of them are.
+reason: >-
+  Silver labels are trained on, and these models' maker allows training other models on
+  what they answer, distillation included.
+terms: https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html
+section: "4.2"
+models:
+  - deepseek-flash
+  - deepseek-v4.1-flash
+  - deepseek-v4.1-flash-1214

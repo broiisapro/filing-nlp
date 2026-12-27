@@ -8,6 +8,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+import yaml
 from test_llm import Client
 from test_llm_provider import FakeServer, Reply, answer
 
@@ -20,12 +21,23 @@ from filing_nlp.llm.recordings import RecordingWriter, read_folder
 from filing_nlp.models.llm_zero_shot import RESPONSE_FORMAT
 
 PLACEHOLDER = "placeholder-for-the-key"
+COMMITTED_LIST = silver.MODELS_PATH
+# What is asked for in these tests, and what the fake server says wrote the answer.
+ALLOWED = ["fake-model", "fake-model-001"]
 
 
 @pytest.fixture(autouse=True)
 def no_settings_from_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_EXTRA_HEADERS", "LLM_COMMAND"):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def models_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "models.yaml"
+    path.write_text(json.dumps({"models": ALLOWED}))  # JSON is YAML too
+    monkeypatch.setattr(silver, "MODELS_PATH", path)
+    return path
 
 
 @pytest.fixture
@@ -229,12 +241,24 @@ def says_as(model: str) -> Reply:
     return Reply(body=json.dumps(json.loads(says("raised").body or "") | {"model": model}))
 
 
-# Names as a maker's own service and servers that offer several makers' models write them.
-BARRED = ["claude-test-model", "some-route/Claude-test", "anthropic/latest-model"]
+# Not on the list: another name, a listed one with something before or after it, and part of one.
+UNLISTED = ["another-model", "some-route/fake-model", "fake-model-2", "fake"]
+REFUSAL = "not a model listed"
 
 
-@pytest.mark.parametrize("model", BARRED)
-def test_training_labels_are_not_asked_of_a_barred_model(
+def saved_answers(tmp_path: Path, source: Path, model: str) -> None:
+    """Three training answers in the recordings, as `model` gave them."""
+    prompt = silver.load_prompt()
+    writer = RecordingWriter(tmp_path / "recordings", prompt.hash)
+    chosen = silver.silver_sample(guidance.read_releases(source), 3, 0)
+    for row in chosen.iter_rows(named=True):
+        messages, _ = prompt.messages(row["text"])
+        reply = Completion('{"label": "raised"}', 120, 7, model)
+        writer.add(row["accession"], messages, RESPONSE_FORMAT, reply)
+
+
+@pytest.mark.parametrize("model", UNLISTED)
+def test_training_labels_are_not_asked_of_an_unlisted_model(
     tmp_path: Path,
     source: Path,
     server: FakeServer,
@@ -247,12 +271,12 @@ def test_training_labels_are_not_asked_of_a_barred_model(
     assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
 
     assert server.seen == []
-    assert "may not be trained on" in capsys.readouterr().err
+    assert REFUSAL in capsys.readouterr().err
     assert not (tmp_path / "silver.parquet").exists()
 
 
-@pytest.mark.parametrize("model", BARRED)
-def test_a_training_reply_from_a_barred_model_is_not_kept(
+@pytest.mark.parametrize("model", UNLISTED)
+def test_a_training_reply_from_an_unlisted_model_is_not_kept(
     tmp_path: Path,
     source: Path,
     server: FakeServer,
@@ -265,16 +289,16 @@ def test_a_training_reply_from_a_barred_model_is_not_kept(
 
     assert len(server.seen) == 1
     assert read_folder(tmp_path / "recordings")[0] == []
-    assert "may not be trained on" in capsys.readouterr().err
+    assert REFUSAL in capsys.readouterr().err
     assert not (tmp_path / "silver.parquet").exists()
 
 
-def test_a_barred_reply_to_the_trial_request_saves_nothing(
+def test_an_unlisted_reply_to_the_trial_request_saves_nothing(
     tmp_path: Path, server: FakeServer
 ) -> None:
     # Five refusals in a row are followed by a trial request, which answers as another model.
     source = releases(tmp_path / "many.parquet", [2019] * 6)
-    server.replies = [Reply(status=400, body="no")] * 5 + [says_as(BARRED[0])]
+    server.replies = [Reply(status=400, body="no")] * 5 + [says_as("another-model")]
 
     assert label(tmp_path, source, "live", "--max-calls", "20") == 1
 
@@ -282,22 +306,91 @@ def test_a_barred_reply_to_the_trial_request_saves_nothing(
     assert read_folder(tmp_path / "recordings")[0] == []
 
 
-@pytest.mark.parametrize("model", BARRED)
-def test_saved_answers_from_a_barred_model_do_not_become_training_labels(
+@pytest.mark.parametrize("model", UNLISTED)
+def test_saved_answers_from_an_unlisted_model_do_not_become_training_labels(
     tmp_path: Path, source: Path, capsys: pytest.CaptureFixture[str], model: str
 ) -> None:
-    prompt = silver.load_prompt()
-    writer = RecordingWriter(tmp_path / "recordings", prompt.hash)
-    chosen = silver.silver_sample(guidance.read_releases(source), 3, 0)
-    for row in chosen.iter_rows(named=True):
-        messages, _ = prompt.messages(row["text"])
-        reply = Completion('{"label": "raised"}', 120, 7, model)
-        writer.add(row["accession"], messages, RESPONSE_FORMAT, reply)
+    saved_answers(tmp_path, source, model)
 
     assert label(tmp_path, source, "recorded", "--limit", "3") == 1
 
-    assert "may not be trained on" in capsys.readouterr().err
+    assert REFUSAL in capsys.readouterr().err
     assert not (tmp_path / "silver.parquet").exists()
+
+
+def test_capitals_do_not_matter_in_a_listed_name(
+    tmp_path: Path, source: Path, server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "Fake-Model")
+    server.replies = [says_as("FAKE-MODEL-001")]
+
+    assert label(tmp_path, source, "live", "--limit", "1", "--max-calls", "1") == 0
+
+    assert written(tmp_path)["label"].to_list() == ["raised"]
+
+
+@pytest.mark.parametrize("content", [None, "", "models: []", "models:", "reason: none yet"])
+def test_without_a_list_every_model_is_refused(
+    tmp_path: Path,
+    source: Path,
+    server: FakeServer,
+    models_list: Path,
+    capsys: pytest.CaptureFixture[str],
+    content: str | None,
+) -> None:
+    models_list.unlink()
+    if content is not None:
+        models_list.write_text(content)
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+    assert server.seen == []
+    assert REFUSAL in capsys.readouterr().err
+    saved_answers(tmp_path, source, ALLOWED[0])
+    assert label(tmp_path, source, "recorded", "--limit", "3") == 1
+    assert REFUSAL in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("content", ["models: fake-model", "models: [", "- fake-model"])
+def test_a_list_that_cannot_be_read_stops_the_run(
+    tmp_path: Path,
+    source: Path,
+    server: FakeServer,
+    models_list: Path,
+    capsys: pytest.CaptureFixture[str],
+    content: str,
+) -> None:
+    models_list.write_text(content)
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+
+    assert server.seen == []
+    assert "is not a list of models" in capsys.readouterr().err
+
+
+def test_the_committed_list_is_read_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(silver, "MODELS_PATH", COMMITTED_LIST)
+    content = yaml.safe_load(COMMITTED_LIST.read_text(encoding="utf-8"))
+
+    allowed = silver.allowed_models()
+
+    assert allowed
+    assert not allowed & set(ALLOWED)
+    assert content["reason"]
+    assert content["terms"].startswith("https://")
+
+
+def test_the_listed_test_releases_need_no_listed_model(
+    tmp_path: Path,
+    source: Path,
+    server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Nothing is trained on these: they are only compared with.
+    release_listing(tmp_path / "listed.json", source, [20], monkeypatch)
+    monkeypatch.setenv("LLM_MODEL", "another-model")
+    server.replies = [says_as("another-model")]
+
+    assert label(tmp_path, source, "live", "--split", "test", "--max-calls", "1") == 0
 
 
 def test_live_needs_a_limit_and_recorded_needs_answers(
