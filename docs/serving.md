@@ -51,7 +51,7 @@ sleep 10
 curl -fsS localhost:8080/health
 curl -fsS localhost:8080/model
 curl -fsS -X POST localhost:8080/classify -H 'content-type: application/json' -d @tests/fixtures/classify_request.json
-kill %1
+pkill -f '[f]iling-nlp serve'
 ```
 
 Then time the stub. The numbers show only that the benchmark works.

@@ -51,7 +51,7 @@ uv sync --frozen --python cpython-3.12-macos-aarch64-none
 
 ## Check that it works
 
-No network, no key, no model. About 2 minutes in all.
+No network, no key, no model. About 2 to 4 minutes in all.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
@@ -97,11 +97,11 @@ The answer, shortened. The first text is about quarterly results, the second abo
 
 ## Classify one filing
 
-With the API still running, by accession number. This filing is in the repository, so SEC is not asked, and the answer is `"labels":["other"]`:
+With the API still running, by accession number. This filing is in the repository, so SEC is not asked, and the answer is `"labels":["other"]`. The last line stops the server:
 
 ```bash
 curl -fsS -X POST localhost:8080/classify -H 'content-type: application/json' -d '{"accessions": ["0000004977-20-000088"]}'
-kill %1
+pkill -f '[f]iling-nlp serve'
 ```
 
 For any other 8-K, start the server with `--data data` in place of `--data tests/fixtures/sec` and with `SEC_USER_AGENT` set. It is then downloaded into `data`. [Serving](serving.md) has the web page, the limits and the error codes.
@@ -230,7 +230,7 @@ So the published scores belong to the two published models, not to one that you 
 | `SEC_USER_AGENT is not set` | Set it to your own name and email address |
 | SEC refuses with 403 | Check that `SEC_USER_AGENT` holds a real name and address, wait, and run the same line again |
 | `curl` cannot connect to the API | The model is still loading. Wait for `/health` |
-| The address is already in use | Another program has port 8080. Add `--port 8081` to `serve` and use it in the addresses |
+| The address is already in use | Another program has port 8080, perhaps an API that was not stopped: `pkill -f '[f]iling-nlp serve'` stops it. Add `--port 8081` to `serve` and use it in the addresses |
 | A `.env` file seems to be ignored | It is read only with `uv run --env-file .env ...` |
 | `train` or `export-onnx` will not write its folder | They never replace a folder. Give another `--out` |
 | `predict-llm` says that filings still have no answer | The saved answers fit the full corpus only, not a small one |

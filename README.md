@@ -281,7 +281,7 @@ The HTTP API:
 uv run filing-nlp serve --model stub &
 sleep 10
 curl -fsS -X POST localhost:8080/classify -H 'content-type: application/json' -d @tests/fixtures/classify_request.json
-kill %1
+pkill -f '[f]iling-nlp serve'
 ```
 
 No trained model is in the repository, so both commands above use a stub: its answers are fixed and are not predictions.
