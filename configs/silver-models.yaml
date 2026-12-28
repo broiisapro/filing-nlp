@@ -2,11 +2,29 @@
 # --split train`). Names are compared whole, upper and lower case alike. Every other model
 # is refused, and with no names here all of them are.
 reason: >-
-  Silver labels are trained on, and these models' maker allows training other models on
-  what they answer, distillation included.
-terms: https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html
-section: "4.2"
+  Silver labels are trained on. This model runs on the computer that asks it, so only its
+  own licence and its base model's count, and both allow this use.
+terms: https://huggingface.co/internlm/Intern-Decision-4B
+section: Apache-2.0, for the model and for its base model
 models:
-  - deepseek-flash
-  - deepseek-v4.1-flash
-  - deepseek-v4.1-flash-1214
+  - intern-decision-4b-q8_0
+
+# What the name stands for.
+details:
+  intern-decision-4b-q8_0:
+    model: internlm/Intern-Decision-4B
+    revision: 38c9dafbbef52dd04bae943c0c6ac918419adfd5
+    base_model: Qwen/Qwen3.5-4B
+    # From the authors' report: https://arxiv.org/abs/2610.22131
+    trained_on: >-
+      17,880 samples: text decisions generated with deepseek-v4.1-flash, public task sets
+      (AG News, ToolACE, WildGuard, WildJailbreak, Ruozhiba and the authors' own Typed
+      Decision), and generated images and games
+    weights: yeaay/Intern-Decision-4B-GGUF
+    weights_revision: 096d322bdcad37bd69f7db54bedb8bd6671449bf
+    file: Intern-Decision-4B-Q8_0.gguf
+    sha256: 86198e50f22d6a43202b3e73fdb74a0bd7caece1136975ac3ecf530787a50813
+    precision: 8-bit (Q8_0)
+    run_with: llama-cpp-python 0.3.38, on 127.0.0.1
+    # Every reply is the most likely of the five labels, without a written line of thought.
+    answers: limited to the five labels
