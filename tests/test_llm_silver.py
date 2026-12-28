@@ -217,25 +217,6 @@ def test_live_labels_are_recorded_and_replay_without_a_key(
     assert written(tmp_path).equals(live)
 
 
-def test_training_labels_do_not_come_through_a_command(
-    tmp_path: Path,
-    source: Path,
-    server: FakeServer,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    # A command that would answer every release, so that only the refusal can stop the run.
-    client = Client(tmp_path, monkeypatch)
-    client.plan(answer='{"label": "none"}')
-
-    assert label(tmp_path, source, "live", "--max-calls", "20") == 1
-
-    assert client.calls == []
-    assert server.seen == []
-    assert "silver labels are not taken from the command" in capsys.readouterr().err
-    assert not (tmp_path / "silver.parquet").exists()
-
-
 def says_as(model: str) -> Reply:
     """A reply that reports `model` as the one that wrote it."""
     return Reply(body=json.dumps(json.loads(says("raised").body or "") | {"model": model}))
@@ -391,6 +372,132 @@ def test_the_listed_test_releases_need_no_listed_model(
     server.replies = [says_as("another-model")]
 
     assert label(tmp_path, source, "live", "--split", "test", "--max-calls", "1") == 0
+
+
+TERMS_NOTE = "the model and of the service it is called through"
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Client:
+    """A stand-in command in `LLM_COMMAND`, with the listed `fake-model` in `LLM_MODEL`."""
+    client = Client(tmp_path, monkeypatch)
+    client.plan(answer='{"label": "raised"}')
+    return client
+
+
+def test_training_labels_come_through_a_command_and_replay(
+    tmp_path: Path,
+    source: Path,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 0
+
+    live = written(tmp_path)
+    assert live["label"].to_list() == ["raised"] * 3
+    assert len(client.calls) == 3
+    assert [record.model for record in read_folder(tmp_path / "recordings")[0]] == [
+        "fake-model"
+    ] * 3
+    assert TERMS_NOTE in capsys.readouterr().out
+    monkeypatch.delenv("LLM_COMMAND")
+    assert label(tmp_path, source, "recorded", "--limit", "3") == 0
+    assert written(tmp_path).equals(live)
+
+
+@pytest.mark.parametrize("model", UNLISTED)
+def test_a_command_is_not_run_for_an_unlisted_model(
+    tmp_path: Path,
+    source: Path,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    model: str,
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", model)
+    client.plan(answer='{"label": "raised"}', models=[model])  # only the list can refuse it
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+
+    assert client.calls == []
+    assert REFUSAL in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+def test_a_command_is_not_run_without_a_model_named(
+    tmp_path: Path,
+    source: Path,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("LLM_MODEL")
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+
+    assert client.calls == []
+    assert "LLM_MODEL must name the model" in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+@pytest.mark.parametrize("models", [["another-model"], ["fake-model", "another-model"]])
+def test_a_command_reply_from_another_model_is_not_kept(
+    tmp_path: Path,
+    source: Path,
+    client: Client,
+    capsys: pytest.CaptureFixture[str],
+    models: list[str],
+) -> None:
+    client.plan(answer='{"label": "raised"}', models=models)
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+
+    assert client.calls
+    assert read_folder(tmp_path / "recordings")[0] == []
+    assert "the reply came from" in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+def test_saved_answers_are_checked_when_a_command_is_set(
+    tmp_path: Path, source: Path, client: Client, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saved_answers(tmp_path, source, "another-model")
+
+    assert label(tmp_path, source, "live", "--limit", "3", "--max-calls", "3") == 1
+
+    assert client.calls == []
+    assert REFUSAL in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
+
+
+def test_a_command_run_stops_at_the_limit_and_the_next_carries_on(
+    tmp_path: Path, source: Path, client: Client, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert label(tmp_path, source, "live", "--limit", "5", "--max-calls", "2") == 1
+
+    assert len(client.calls) == 2
+    assert len(read_folder(tmp_path / "recordings")[0]) == 2
+    assert "2 requests sent" in capsys.readouterr().err
+    assert label(tmp_path, source, "live", "--limit", "5", "--max-calls", "3") == 0
+    assert len(client.calls) == 5
+    assert written(tmp_path)["label"].to_list() == ["raised"] * 5
+
+
+def test_the_listed_test_releases_are_not_asked_of_a_command(
+    tmp_path: Path,
+    source: Path,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    release_listing(tmp_path / "listed.json", source, [20], monkeypatch)
+
+    assert label(tmp_path, source, "live", "--split", "test", "--max-calls", "1") == 1
+
+    assert client.calls == []
+    assert "not taken from the command" in capsys.readouterr().err
+    assert not (tmp_path / "silver.parquet").exists()
 
 
 def test_live_needs_a_limit_and_recorded_needs_answers(

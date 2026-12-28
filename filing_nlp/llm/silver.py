@@ -7,13 +7,15 @@ trained on what it is scored on. `--limit N` asks for that many instead.
 `--split test`, the command's default, labels the listed test releases, to compare these
 labels with the ones the models are scored by. Their answers are kept apart.
 
-Modes, recordings and `--max-calls` work as for the 8-K task, with one difference: answers
-are not taken from the command in `LLM_COMMAND`. Training on a model's answers needs a
-provider whose terms allow it, set up with `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`.
+Modes, recordings and `--max-calls` work as for the 8-K task. Labels to train on may come
+from a server set up with `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`, or from the command
+in `LLM_COMMAND` with `LLM_MODEL`. The terms of the model and the terms of the service it
+is called through both have to allow training on its answers.
 
-A server may offer the models of several makers, so for `--split train` only the models
-listed in `configs/silver-models.yaml` are taken: the one asked for, the one a reply
-reports, and the one saved answers came from.
+Either may offer the models of several makers, so for `--split train` only the models listed
+in `configs/silver-models.yaml` are taken: the one asked for, the one a reply reports, and
+the one saved answers came from. Labels for the listed test releases are not taken from a
+command.
 """
 
 import argparse
@@ -62,6 +64,10 @@ FOLDERS = {
 # The list of those releases, written by `label-tool`.
 LIST_PATH = Path("data") / "labels" / LIST_NAME
 MOCK_REPLY = '{"label": "none"}'
+TERMS_NOTE = (
+    "Training on these answers has to be allowed by the terms of the model and of the "
+    "service it is called through."
+)
 # The models whose answers may be trained on.
 MODELS_PATH = Path(__file__).resolve().parents[2] / "configs" / "silver-models.yaml"
 
@@ -296,14 +302,16 @@ def run_silver(args: argparse.Namespace, say: Callable[[str], None]) -> None:
         )
     else:
         if args.mode == "live":
-            if os.environ.get(COMMAND_VAR, "").strip():
+            if not trained_on and os.environ.get(COMMAND_VAR, "").strip():
                 raise Stop(
-                    f"silver labels are not taken from the command in {COMMAND_VAR}: they are "
-                    "trained on, which the provider's terms have to allow. Unset it"
+                    "labels for the listed test releases are not taken from the command in "
+                    f"{COMMAND_VAR}. Unset it"
                 )
             model = os.environ.get(MODEL_VAR, "").strip()  # if unset, `live` says so
             if trained_on and model and (why := _refusal(model, allowed)):
                 raise Stop(f"{why}. Name a listed model in {MODEL_VAR}")
+            if trained_on:
+                say(TERMS_NOTE)
             calls, refused = live(
                 releases,
                 folder,
