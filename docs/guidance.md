@@ -38,9 +38,9 @@ The full rules are in [`labeling/guidance.py`](../filing_nlp/labeling/guidance.p
 
 Another language model made these: [Intern-Decision-4B](https://huggingface.co/internlm/Intern-Decision-4B), a public fine-tune of Qwen3.5-4B, with 8-bit weights and run on one Mac. **No person has checked them.** [`silver-models.yaml`](../configs/silver-models.yaml) has the exact files, the licence and what the model was trained on. They are separate from the 300 test labels above, which other models made.
 
-**How the labels were made.** [`label_server.py`](../scripts/label_server.py) puts each of the five labels into the reply and takes the one the model finds most likely. So every answer can be read, which says nothing about whether it is right.
+**How the labels were made.** The script puts each of the five labels into the reply and takes the one the model finds most likely. So every answer can be read, which says nothing about whether it is right. [`label_server.py`](../scripts/label_server.py) is a tidied copy of that script. It gave the same label for 20 of 20 releases.
 
-**How the model was picked.** Four models labelled the same 20 releases, twice each. A larger language model had read those releases first and written down its own labels. Three of the four then labelled 60 more, and it read the 10 on which they differed. All 80 releases are from before 2024.
+**How the model was picked.** Four models labelled the same 20 releases, twice each. A larger language model had read those releases first and written down its own labels. Three of the four then labelled 60 more, and it then read the 10 on which they differed. That reading came after their answers, so it may not be independent of them. All 80 releases are from before 2024.
 
 | Model | Same label, of 20 | Same label, of the 10 |
 |---|---|---|
@@ -124,7 +124,7 @@ The `eval` line scores the committed labels, so it adds two lines to `reports/te
 - The reading that settled the 14 disagreements was by the model of the first pass, so it was judging its own answers.
 - Both labelling models have the same maker and can make the same mistakes. High agreement between them does not show that the labels are right.
 - Only 13 of the 300 releases are labelled `lowered`, so its F1 is rough, and macro F1 counts it as much as the others.
-- The guidance model learned from a small language model's labels and repeats its mistakes. Only one setting was compared, 3 epochs with 5, on validation releases with labels from that same model: macro F1 0.792 and 0.804. The test labels played no part.
+- The guidance model learned from a small language model's labels and repeats its mistakes. Only one setting was compared, 3 epochs with 5, on validation releases with labels from that same model: macro F1 0.792 and 0.804. These figures and those of the trial are in [`guidance-training.json`](../reports/guidance-training.json). The test labels played no part.
 - Scanned releases and exhibits that are not HTML or text are left out.
 - The guidance model reads an excerpt. A forecast that the keywords miss is not seen in a long release.
 - `errors`, `export-onnx`, `serve`, `bench` and `--long-docs chunk` do not work with a guidance model.

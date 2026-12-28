@@ -2,7 +2,8 @@
 
     python scripts/label_server.py MODEL.gguf NAME [PORT]
 
-It made the silver labels, with the model that `configs/silver-models.yaml` describes. It needs
+It is a tidied copy of the script that made the silver labels with the model described in
+`configs/silver-models.yaml`, and gave the same label for 20 of 20 releases. It needs
 `llama-cpp-python`, which the project itself does not use, so run it from an environment of its
 own. Then set `LLM_BASE_URL=http://127.0.0.1:PORT/v1`, `LLM_MODEL=NAME` and any `LLM_API_KEY`.
 

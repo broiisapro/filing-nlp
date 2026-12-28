@@ -216,7 +216,7 @@ Limits:
 
 ## Guidance in press releases
 
-<!-- from-reports:guidance a1ea19dbf281 129dc706f36f -->
+<!-- from-reports:guidance 7c74d551bec6 129dc706f36f -->
 Does a press release raise, lower or keep the company's own forecast? **The labels that answers are scored by were made by a language model, not a person.** A score is agreement with a language model's labels. It does not show how often a person would agree.
 
 Two language models each labelled all 300 test releases, neither seeing the other's answer. They gave the same label for 286 of them (95.3%); Cohen's kappa between them is 0.939 (0.906 to 0.969). The first of the two read the other 14 again and settled them, judging its own answers. Both have the same maker, so their agreement does not show that the labels are right. No person has checked them.

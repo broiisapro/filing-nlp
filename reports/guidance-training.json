@@ -26,7 +26,28 @@
     "same_on_repeat": 20,
     "hard_releases": 10,
     "hard_same": 6,
-    "compared_with": "a larger language model's reading, written down first"
+    "compared_with": "a larger language model's reading",
+    "reading_written_before_the_answers": {
+      "releases": true,
+      "hard_releases": false
+    },
+    "other_models": [
+      {
+        "model": "Qwen3.5-9B, a public fine-tune, 3-bit",
+        "same": 19,
+        "hard_same": 6
+      },
+      {
+        "model": "Qwen3.5-4B, a public fine-tune, 8-bit",
+        "same": 19,
+        "hard_same": 3
+      },
+      {
+        "model": "Qwen3-8B, 4-bit",
+        "same": 16,
+        "hard_same": null
+      }
+    ]
   },
   "training": {
     "train": 2266,
@@ -63,5 +84,15 @@
       "evaluations_per_epoch": 2,
       "patience": 2
     }
-  }
+  },
+  "settings_compared": [
+    {
+      "epochs": 3,
+      "validation_macro_f1": 0.7915974329034285
+    },
+    {
+      "epochs": 5,
+      "validation_macro_f1": 0.8036418156672603
+    }
+  ]
 }
