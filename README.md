@@ -234,6 +234,8 @@ The fine-tuned model learned from 2,266 releases from before 2024, and its setti
 [How the task works](docs/guidance.md) and [the full comparison](reports/comparison-guidance.md).
 <!-- /from-reports -->
 
+The trained model, `ft-2a74b9259a13`, is [on Hugging Face](https://huggingface.co/broiisapro/filing-nlp-guidance) under the `Apache-2.0` licence.
+
 ## Install and check
 
 You need git, [uv](https://docs.astral.sh/uv/) and an Apple-silicon Mac or Linux; the lock file covers no other system. uv fetches Python 3.12 if it is missing.
