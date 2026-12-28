@@ -75,6 +75,13 @@ Brackets are 95% intervals. The [full comparison](../reports/comparison-guidance
 
 `ft-guidance` was scored once, after its settings had been fixed. Its 300 answers are in [`guidance_ft_answers.jsonl`](../data/labels/guidance_ft_answers.jsonl). It does better than the keyword rule on `initiated` and `none`, about the same on `maintained`, and worse on `raised` (F1 0.761 against 0.809). It is weak on `lowered`: it finds 5 of the 13 and gives that label to 18 releases that have another one.
 
+The trained model, `ft-2a74b9259a13`, is [on Hugging Face](https://huggingface.co/broiisapro/filing-nlp-guidance) under the `Apache-2.0` licence. This downloads it for step 6 below:
+
+```bash
+# The weights, model.safetensors, are 598 MB.
+uv run hf download broiisapro/filing-nlp-guidance --local-dir artifacts/guidance-model
+```
+
 `most-common` gives every release the label that is most common among these labels, so it had to see them. `keyword-rule` was written from releases of the training split and committed with its answers before any of these labels had been looked at. It finds none of the 13 releases labelled `lowered`.
 
 ## The steps
