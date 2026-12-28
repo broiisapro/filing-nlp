@@ -1,0 +1,98 @@
+{
+  "labels": {
+    "made_by": "intern-decision-4b-q8_0",
+    "checked_by_a_person": false,
+    "before_year": 2024,
+    "releases": 3000,
+    "no_label": 0,
+    "train": {
+      "raised": 421,
+      "lowered": 157,
+      "maintained": 259,
+      "initiated": 592,
+      "none": 837
+    },
+    "validation": {
+      "raised": 190,
+      "lowered": 47,
+      "maintained": 93,
+      "initiated": 189,
+      "none": 215
+    }
+  },
+  "trial": {
+    "releases": 20,
+    "same": 20,
+    "same_on_repeat": 20,
+    "hard_releases": 10,
+    "hard_same": 6,
+    "compared_with": "a larger language model's reading",
+    "reading_written_before_the_answers": {
+      "releases": true,
+      "hard_releases": false
+    },
+    "other_models": [
+      {
+        "model": "Qwen3.5-9B, a public fine-tune, 3-bit",
+        "same": 19,
+        "hard_same": 6
+      },
+      {
+        "model": "Qwen3.5-4B, a public fine-tune, 8-bit",
+        "same": 19,
+        "hard_same": 3
+      },
+      {
+        "model": "Qwen3-8B, 4-bit",
+        "same": 16,
+        "hard_same": null
+      }
+    ]
+  },
+  "training": {
+    "train": 2266,
+    "validation": 734,
+    "validation_macro_f1": 0.8036418156672603,
+    "left_out": {
+      "test_releases": 0,
+      "no_label": 0
+    },
+    "steps": 1420,
+    "best_step": 1278,
+    "seconds": 3747,
+    "peak_memory_bytes": 17458462720,
+    "config": {
+      "task": "guidance",
+      "base_model": "answerdotai/ModernBERT-base",
+      "base_revision": "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+      "device": "mps",
+      "seed": 13,
+      "limit": null,
+      "max_tokens": 1024,
+      "tail_tokens": 128,
+      "max_pieces": 800,
+      "head_pieces": 150,
+      "precision": "bfloat16",
+      "batch_size": 4,
+      "accumulation_steps": 2,
+      "epochs": 5,
+      "max_steps": null,
+      "learning_rate": 5e-05,
+      "weight_decay": 0.01,
+      "warmup_fraction": 0.1,
+      "max_grad_norm": 1.0,
+      "evaluations_per_epoch": 2,
+      "patience": 2
+    }
+  },
+  "settings_compared": [
+    {
+      "epochs": 3,
+      "validation_macro_f1": 0.7915974329034285
+    },
+    {
+      "epochs": 5,
+      "validation_macro_f1": 0.8036418156672603
+    }
+  ]
+}

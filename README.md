@@ -216,17 +216,22 @@ Limits:
 
 ## Guidance in press releases
 
-<!-- from-reports:guidance 6ec5b1f5fd2c 69f1bcf120bf -->
+<!-- from-reports:guidance 7c74d551bec6 129dc706f36f -->
 Does a press release raise, lower or keep the company's own forecast? **The labels that answers are scored by were made by a language model, not a person.** A score is agreement with a language model's labels. It does not show how often a person would agree.
 
 Two language models each labelled all 300 test releases, neither seeing the other's answer. They gave the same label for 286 of them (95.3%); Cohen's kappa between them is 0.939 (0.906 to 0.969). The first of the two read the other 14 again and settled them, judging its own answers. Both have the same maker, so their agreement does not show that the labels are right. No person has checked them.
 
-| Baseline | Same label as a language model | Kappa | Macro F1 |
+| Model | Same label as a language model | Kappa | Macro F1 |
 | --- | --- | --- | --- |
 | most-common, one fixed answer | 0.300 (0.247 to 0.353) | 0.000 (0.000 to 0.000) | 0.092 (0.079 to 0.104) |
 | keyword rule | 0.633 (0.577 to 0.687) | 0.508 (0.431 to 0.578) | 0.523 (0.478 to 0.566) |
+| fine-tuned ModernBERT | 0.737 (0.683 to 0.783) | 0.654 (0.584 to 0.714) | 0.656 (0.588 to 0.714) |
 
-Brackets are 95% intervals. Only these two simple baselines are scored; no guidance model has been trained. Only 13 releases are labelled as lowering a forecast, so that label's score is rough. [How the task works](docs/guidance.md) and [the full comparison](reports/comparison-guidance.md).
+Brackets are 95% intervals. Only 13 releases are labelled as lowering a forecast, so that label's score is rough.
+
+The fine-tuned model learned from 2,266 releases from before 2024, and its settings were chosen on 734 more. **Those labels were made by another language model, [internlm/Intern-Decision-4B](https://huggingface.co/internlm/Intern-Decision-4B), run on one Mac (8-bit (Q8_0)). No person has checked them.** That model is a public fine-tune of Qwen/Qwen3.5-4B. In a trial it gave the same label as a larger language model's reading for 20 of 20 releases, and for 6 of 10 harder ones. It was picked by that trial, so expect it to do worse on the rest.
+
+[How the task works](docs/guidance.md) and [the full comparison](reports/comparison-guidance.md).
 <!-- /from-reports -->
 
 ## Install and check

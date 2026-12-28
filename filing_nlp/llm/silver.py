@@ -226,7 +226,12 @@ def silver_sample(releases: pl.DataFrame, size: int, seed: int) -> pl.DataFrame:
     # One from each of `size` equal blocks, so like releases get their share to within one.
     chance = random.Random(seed)
     step = usable.height / size
-    return usable[[int((block + chance.random()) * step) for block in range(size)]]
+    rows: list[int] = []
+    for block in range(size):
+        row = int((block + chance.random()) * step)
+        # Two blocks can share the release on their border. The second then takes the next one.
+        rows.append(max(row, rows[-1] + 1) if rows else row)
+    return usable[rows]
 
 
 class _Listed(BaseModel):

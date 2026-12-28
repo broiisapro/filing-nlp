@@ -7,10 +7,10 @@
   "practice": false,
   "labelled_by": "language model",
   "labels_sha256": "83b90ff3ae946821946dd0b560c70825d8f26d3f8ab76e0ceb9f81ca6c37615b",
-  "time": "2026-12-23T16:37:42+00:00",
-  "commit": "cc76c2bd2b81614d83147c9da41c1f940ba0e3b1",
+  "time": "2026-12-28T13:16:30+00:00",
+  "commit": "8b2192b0b7860a5aadd565b3b7e3c5c61936326d",
   "uncommitted_changes": false,
-  "test_runs": 1,
+  "test_runs": 2,
   "bootstrap": {
     "samples": 1000,
     "seed": 13,

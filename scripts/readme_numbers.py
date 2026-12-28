@@ -46,7 +46,10 @@ GUIDANCE_LABELS = "reports/guidance-labels.json"
 GUIDANCE_SCORES = {
     "most-common, one fixed answer": "reports/eval-guidance-most-common.json",
     "keyword rule": "reports/eval-guidance-keyword-rule.json",
+    "fine-tuned ModernBERT": "reports/eval-guidance-ft-guidance.json",
 }
+GUIDANCE_TRAINING = "reports/guidance-training.json"
+SILVER_MODELS = "configs/silver-models.yaml"
 MODELS = {
     "tfidf": "TF-IDF baseline",
     "ft": "Fine-tuned ModernBERT",
@@ -435,6 +438,24 @@ def retraining() -> str:
     )
 
 
+def silver_labels() -> str:
+    """Who made the labels that the guidance model learned from."""
+    made = json.loads(read(GUIDANCE_TRAINING))
+    labels, trial, training = made["labels"], made["trial"], made["training"]
+    maker = yaml.safe_load(read(SILVER_MODELS))["details"][labels["made_by"]]
+    return (
+        f"The fine-tuned model learned from {training['train']:,} releases from before "
+        f"{labels['before_year']}, and its settings were chosen on {training['validation']:,} "
+        f"more. **Those labels were made by another language model, "
+        f"[{maker['model']}](https://huggingface.co/{maker['model']}), run on one Mac "
+        f"({maker['precision']}). No person has checked them.** That model is a public fine-tune "
+        f"of {maker['base_model']}. In a trial it gave the same label as a larger language model's "
+        f"reading for {trial['same']} of {trial['releases']} releases, and for {trial['hard_same']} "
+        f"of {trial['hard_releases']} harder ones. It was picked by that trial, so expect it to do "
+        "worse on the rest.\n\n"
+    )
+
+
 def guidance() -> str:
     """The guidance task: who made the labels, how far they agreed, and the scores."""
     labels = json.loads(read(GUIDANCE_LABELS))
@@ -473,10 +494,11 @@ def guidance() -> str:
         f"{with_interval(kappa)}. The first of the two read the other {settled} again and settled "
         "them, judging its own answers. Both have the same maker, so their agreement does not show "
         "that the labels are right. No person has checked them.\n\n"
-        + table(["Baseline", "Same label as a language model", "Kappa", "Macro F1"], rows)
-        + "\nBrackets are 95% intervals. Only these two simple baselines are scored; no guidance "
-        f"model has been trained. Only {lowered} releases are labelled as lowering a forecast, so "
-        "that label's score is rough. [How the task works](docs/guidance.md) and "
+        + table(["Model", "Same label as a language model", "Kappa", "Macro F1"], rows)
+        + f"\nBrackets are 95% intervals. Only {lowered} releases are labelled as lowering a "
+        "forecast, so that label's score is rough.\n\n"
+        + silver_labels()
+        + "[How the task works](docs/guidance.md) and "
         "[the full comparison](reports/comparison-guidance.md).\n"
     )
 
@@ -630,7 +652,12 @@ SOURCES = {
     "llm-run": [ABOUT_LLM],
     "search": [SEARCH],
     "retraining": [RETRAINING, "benchmarks/real-run.md"],
-    "guidance": [GUIDANCE_LABELS, *GUIDANCE_SCORES.values()],
+    "guidance": [
+        GUIDANCE_LABELS,
+        *GUIDANCE_SCORES.values(),
+        GUIDANCE_TRAINING,
+        SILVER_MODELS,
+    ],
     "errors": ["reports/label-checks.json", "reports/errors.md", "reports/error-kinds.csv"],
     "data": [
         COMPARISON,

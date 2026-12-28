@@ -474,7 +474,15 @@ def test_the_committed_report_comes_from_the_committed_files() -> None:
     """The scores are worked out again from the labels, and the page from the scores."""
     reports = Path(__file__).resolve().parents[1] / "reports"
     given = guidance.read_given(keyword_rule.FOLDER / FILE_NAME, None)
-    models = [guidance.most_common(given), guidance.by_keywords(given.accessions)]
+    lines = (keyword_rule.FOLDER / "guidance_ft_answers.jsonl").read_text().splitlines()
+    trained = [json.loads(line) for line in lines]
+    assert [line["accession"] for line in trained] == given.accessions
+    answers = [line["label"] for line in trained]
+    models = [
+        guidance.most_common(given),
+        guidance.by_keywords(given.accessions),
+        guidance.Labels("ft-guidance", trained[0]["version"], answers),
+    ]
     written = {}
     for model in models:
         path = reports / f"eval-guidance-{model.name}.json"
