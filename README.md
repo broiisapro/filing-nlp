@@ -238,6 +238,8 @@ The trained model, `ft-2a74b9259a13`, is [on Hugging Face](https://huggingface.c
 
 ## Install and check
 
+This is the short version. [Running the project](docs/running.md) has every step, download and setting.
+
 You need git, [uv](https://docs.astral.sh/uv/) and an Apple-silicon Mac or Linux; the lock file covers no other system. uv fetches Python 3.12 if it is missing.
 
 ```bash
@@ -279,7 +281,7 @@ The HTTP API:
 uv run filing-nlp serve --model stub &
 sleep 10
 curl -fsS -X POST localhost:8080/classify -H 'content-type: application/json' -d @tests/fixtures/classify_request.json
-kill %1
+pkill -f '[f]iling-nlp serve'
 ```
 
 No trained model is in the repository, so both commands above use a stub: its answers are fixed and are not predictions.
@@ -314,6 +316,7 @@ A `.env` file is not read without `--env-file`. A variable already set in your s
 
 ## More
 
+- [Running the project](docs/running.md), from an empty folder to a trained model: what to download, what to set up, times and sizes
 - [How it fits together](docs/architecture.md)
 - [Building the corpus](docs/corpus.md), [the models](docs/models.md), [evaluation](docs/evaluation.md), [serving](docs/serving.md)
 - [Search and questions](docs/search.md), and [a second task on guidance in press releases](docs/guidance.md)
