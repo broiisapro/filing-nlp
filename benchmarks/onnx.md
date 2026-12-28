@@ -68,10 +68,11 @@ which was checked with two int8 exports of the final model (`ft-onnx-bca96f8b349
 the pinned packages. Another machine or other package versions may give another one.
 
 **The numbers on this page and in `reports/variants` belong to an older export, `ft-onnx-b9461499c273`, which
-can no longer be made, so keep its folder.** At the time, every export could get a new version: the order of two
-steps in the graph was random, and the file held stack traces with folder names. Both are gone, which also makes
-the int8 file 2.7 MB smaller. The weights are the same bytes, and on 10 made-up inputs the old and the new file
-gave exactly the same raw scores.
+can no longer be made. Its file is kept privately and isn't published.** A new export has another version and can
+differ slightly. At the time, every export could get a new version: the order of two steps in the graph was
+random, and the file held stack traces with folder names. Both are gone, which also makes the int8 file 2.7 MB
+smaller. The weights are the same bytes, and on 10 made-up inputs the old and the new file gave exactly the same
+raw scores.
 
 ## Run it again
 
