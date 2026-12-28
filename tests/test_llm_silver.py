@@ -139,6 +139,15 @@ def test_the_sample_is_spread_over_the_splits_and_repeats(tmp_path: Path) -> Non
     assert not sample.equals(silver.silver_sample(frame, 20, 4))
 
 
+@pytest.mark.parametrize("size", [40, 50, 79, 80])
+def test_no_release_is_drawn_twice(tmp_path: Path, size: int) -> None:
+    frame = guidance.read_releases(releases(tmp_path / "many.parquet", [2020] * 60 + [2023] * 20))
+
+    for seed in range(20):
+        drawn = silver.silver_sample(frame, size, seed)["accession"]
+        assert drawn.n_unique() == len(drawn) == size
+
+
 @pytest.mark.parametrize(
     ("reply", "expected"),
     [
